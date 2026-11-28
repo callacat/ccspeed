@@ -35,6 +35,16 @@ case "$*" in
   *"command -v curl"*) exit 0 ;;
   *"am force-stop"*|*"stopservice"*) touch "$STATE"; exit 0 ;;
   *"am start"*) rm -f "$STATE"; exit 0 ;;
+  # 控制台硬门：两行输出同时满足「已打开 ConsoleActivity」（脚本取 head -2）
+  # 与「返回后 MainActivity」（脚本取 head -1）；FAKE_CONSOLE=0 模拟点不开。
+  *"dumpsys activity activities"*)
+      if [ "${FAKE_CONSOLE:-1}" = "0" ]; then
+          echo "ResumedActivity: com.callacat.ccspeed/.MainActivity"
+      else
+          printf 'ResumedActivity: com.callacat.ccspeed/.MainActivity\nResumedActivity: com.callacat.ccspeed/.ConsoleActivity\n'
+      fi
+      exit 0 ;;
+  *"deviceidle"*) exit 0 ;;
   *"ip -o addr show tun0"*) [ -n "${FAKE_TUN0:-}" ] && [ ! -f "$STATE" ] && echo "$FAKE_TUN0"; exit 0 ;;
   *"ps -A"*) [ -n "${FAKE_NATIVE:-}" ] && echo "$FAKE_NATIVE"; exit 0 ;;
   *":0439 "*) [ -n "${FAKE_SOCKS:-}" ] && echo "$FAKE_SOCKS"; exit 0 ;;
@@ -89,9 +99,10 @@ run_case "假通: 隧道取不到 IP"   1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TU
 run_case "出口与直连相同"       1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='1.1.1.1'
 run_case "环境无外网 -> SKIP"   0 SKIP  "${CORE[@]}" FAKE_DIRECT_IP= FAKE_TUNNEL_IP=
 run_case "节点不可达 -> SKIP"   0 SKIP  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP= FAKE_NODE='127.0.0.1:1'
+run_case "控制台点不开 -> FAIL"   1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='2.2.2.2' FAKE_CONSOLE=0
 
 if [ "$fails" -gt 0 ]; then
     echo "SELFTEST FAIL: $fails 项"
     exit 1
 fi
-echo "SELFTEST PASS: 8/8"
+echo "SELFTEST PASS: 9/9"

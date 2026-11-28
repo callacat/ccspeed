@@ -96,6 +96,12 @@ adb shell wm dismiss-keyguard || true
 say "install APK"
 adb install -r "$APK" || fail "APK 安装失败"
 
+# 预置 Doze 白名单：否则点「连接」后 MainActivity 会拉起电池优化引导页（settings），
+# 该页落在同一 task 栈顶，后续 am start 只把 task 带回前台 → uiautomator 永远点不到
+# 「控制台」（run 46160925261 实锤：resumed 一直是 RequestIgnoreBatteryOptimizations）。
+adb shell "dumpsys deviceidle whitelist +$PKG" >/dev/null 2>&1 || true
+adb shell "cmd deviceidle whitelist +$PKG" >/dev/null 2>&1 || true
+
 say "launch MainActivity"
 adb shell am start -W -n "$PKG/.MainActivity"
 sleep 5
@@ -298,7 +304,9 @@ else
     echo "WARN: 无法获取已安装 APK 路径"
 fi
 
-say "CMP-446 控制台打开 / 返回"
+say "CMP-446 控制台打开 / 返回（硬门）"
+# 先清掉可能残留在栈顶的系统页（电池白名单引导/授权框），否则 am start 只是把旧 task 带回前台。
+adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
 sleep 3
 CONSOLE_OK=0
@@ -318,9 +326,9 @@ if [ "$CONSOLE_OK" = "1" ]; then
     echo "after back: $BACK_STATE"
     echo "$BACK_STATE" | grep -q "MainActivity" \
         && echo "console back -> MainActivity OK" \
-        || echo "WARN: 返回后未见 MainActivity"
+        || fail "控制台返回后未见 MainActivity"
 else
-    echo "WARN: 控制台未打开（点击未生效），返回判定跳过"
+    fail "控制台未打开（点「控制台」后 ResumedActivity 不是 ConsoleActivity）"
 fi
 
 say "结果"
