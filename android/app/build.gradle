@@ -1,9 +1,12 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
-def localVersionName = project.hasProperty('versionName') ? versionName : '1.0.0'
-// versionCode 由 CI 注入（-PversionCode=${{ github.run_number }}）保证每次构建递增，
-// 否则同版本号覆盖安装会被 Android 拒绝；本地构建回退 1。
+// 版本号单源（CMP-457）：versionName / versionCode 由 CI 注入
+// （.github/workflows/build.yml「Compute version」），本地无参构建走 local 兜底。
+def localVersionName = project.hasProperty('versionName')
+        ? project.property('versionName').toString()
+        : '0.1.0-local'
+// versionCode 由 CI 注入保证每次构建递增，否则同版本号覆盖安装会被 Android 拒绝；本地回退 1。
 def ciVersionCode = project.hasProperty('versionCode')
         ? project.property('versionCode').toInteger()
         : 1
@@ -20,8 +23,8 @@ android {
         minSdk 33
         targetSdk 34
         versionCode ciVersionCode
-        // versionName 由 CI 注入（-PversionName=$GITHUB_REF_NAME），本地构建回退 1.0.0
-        versionName project.hasProperty('versionName') ? versionName : '1.0.0'
+        // versionName 同上，与 APK 文件名、首页 BuildConfig.VERSION_NAME 同源
+        versionName localVersionName
         // 关键：二进制走 jniLibs 而非 assets → filesDir exec。Android 10+
         // SELinux 禁止 untrusted_app 执行 app_data_file 上的可执行文件
         //（run 44984072424 见 execute_no_trans denied），但允许 nativeLibraryDir
@@ -77,6 +80,14 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+
+    // APK 文件名与 versionName 同源（CMP-457）：ccspeed-<versionName>-<buildType>.apk
+    // 直接读 localVersionName，不用 variant.versionName（配置期可能尚未赋值）
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            outputFileName = "ccspeed-${localVersionName}-${variant.buildType.name}.apk"
+        }
     }
 }
 

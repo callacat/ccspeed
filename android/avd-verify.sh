@@ -12,7 +12,19 @@ set -uo pipefail
 [ "${AVD_VERIFY_FAST:-0}" = "1" ] && sleep() { :; }
 
 PKG=com.callacat.ccspeed
-APK=${APK_PATH_OVERRIDE:-app/build/outputs/apk/debug/app-debug.apk}
+APK=${APK_PATH_OVERRIDE:-}
+if [ -z "$APK" ]; then
+    # CMP-457：APK 文件名含 versionName（ccspeed-<versionName>-debug.apk），按 glob 取唯一产物
+    shopt -s nullglob
+    candidates=(app/build/outputs/apk/debug/ccspeed-*-debug.apk)
+    shopt -u nullglob
+    if [ "${#candidates[@]}" -ne 1 ]; then
+        echo "FATAL: 期望恰好 1 个 debug APK，实际 ${#candidates[@]} 个：${candidates[*]:-<none>}" >&2
+        exit 1
+    fi
+    APK="${candidates[0]}"
+fi
+echo "APK=$APK"
 EGRESS_URL=${EGRESS_URL:-https://ifconfig.me/ip}
 
 say() { echo "=== $* ==="; }

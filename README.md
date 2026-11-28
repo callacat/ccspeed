@@ -116,8 +116,9 @@ SOCKS5 端口——**全在 Web 控制台完成，Kotlin 壳不复制任何业�
 
 ### 用法
 
-1. **安装**：CI 的 `android` job 产出 `app-debug.apk`（Release 附件）。
-   `adb install app-debug.apk`
+1. **安装**：CI 的 `android` job 产出 `ccspeed-<versionName>-debug.apk`
+   （版本号规则见下节，例如 `ccspeed-0.1.0-round270-debug.apk`）。
+   `adb install ccspeed-0.1.0-round270-debug.apk`
 2. **授权**：点「启动」，系统弹 VpnService 授权对话框，同意。
 3. **接管**：壳建 TUN 并拉起 tun2socks（[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)
    2.20.0 的 `libhev-socks5-tunnel.so`，arm64 + x86_64 两套 JNI），把全流量转发到
@@ -195,7 +196,7 @@ amd64 target 单独进 Release、CC_AUTH/CC_COMM 凭据形状 zero-hit。
 **验收证据模板（每条判据贴原始命令输出）**
 
 ```text
-A1 装机   : adb install -r app-debug.apk -> Success
+A1 装机   : adb install -r ccspeed-<versionName>-debug.apk -> Success
 A2 启动   : adb logcat -d -s ccspeed-runtime -> native binary verified / listen=127.0.0.1:1081
 A3 控制台 : curl -s -m 5 -w '%{http_code}' http://127.0.0.1:28981/ -> 200
 A4 出口   : 直连基线(外部服务)=<IP-A>；经 SOCKS5(外部服务)=<IP-B>；IP-B 有效且 ≠ IP-A
@@ -209,12 +210,26 @@ A6 凭据   : APK credential-shape hits = 0
 下的 CC API——模拟器只能证明「壳 + 转译链 + 控制台 + TUN 接管 + 真实出口」
 成立，不代表真机三项 PASS。
 
+### 版本号（单源，CMP-457）
+
+调试构建的 versionName / versionCode / APK 文件名 / 首页显示四处同源，均由 CI
+`build.yml` 的「Compute version (single source)」一步生成：
+
+| 场景 | versionName | versionCode |
+|---|---|---|
+| 分支 / PR 构建 | `0.1.0-round<CI 运行序号>` | 同序号 |
+| tag 发布（`v0.1.0`） | `0.1.0`（去 v 前缀） | 运行序号 |
+
+APK 文件名 `ccspeed-<versionName>-debug.apk`，App 首页「未启动 …」与状态栏读同一
+`BuildConfig.VERSION_NAME`。根 `build.gradle` 的 `applicationVariants` 负责文件
+命名，`defaultConfig.versionName` 负责 `aapt` 与 `BuildConfig`，三者无第二处定义。
+
 ### 本地构建
 
 ```bash
 cd android
 ./gradlew assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk
+# 产物：app/build/outputs/apk/debug/ccspeed-0.1.0-local-debug.apk
 ```
 
 要求 JDK 17、Android SDK 34（CI 用
