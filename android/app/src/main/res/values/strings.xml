@@ -15,7 +15,7 @@
     <string name="main_btn_connect">连接</string>
     <string name="main_btn_disconnect">断开</string>
     <string name="main_console">控制台</string>
-    <string name="main_apps">分应用（开发中）</string>
+    <string name="main_apps">分应用</string>
     <string name="main_socks_hint">SOCKS5 127.0.0.1:1081</string>
     <string name="main_version">壳 %1$s</string>
     <string name="main_crash">上次崩溃：%1$s</string>
