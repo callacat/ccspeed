@@ -174,7 +174,12 @@ function Invoke-Verify {
   if ($def) { Write-Host "  default -> $($def.NextHop) ifIndex=$($def.ifIndex)" }
 
   Write-Host '=== 4. 出口 IP：列表内进程 vs 未列表进程 ==='
-  # curl.exe 在示例名单里 ⇒ 应等于 SOCKS5 出口；powershell.exe 不在 ⇒ 应等于直连出口。
+  # 判据依赖「curl.exe 在名单里、powershell.exe 不在」。用户改过名单就可能不成立，先看模板实际内容。
+  $cfgPath = Join-Path $Root 'sing-box.json'
+  $cfgObj = Get-Content $cfgPath -Raw | ConvertFrom-Json
+  $curlListed = [bool]($cfgObj.route.rules | Where-Object { $_.process_name -contains 'curl.exe' -and $_.outbound -eq 'ccspeed' })
+  if (-not $curlListed) { Write-Host '  (名单里没有 curl.exe → 跳过第 4 项的分流判据，只报 SOCKS5 出口)' }
+
   # 出口查询用 http://ifconfig.me/ip：部分内网/运营商对 HTTPS 直连重置，HTTP 才稳（CMP-445 实测）。
   # SOCKS5 首连偶发空返回（节点首包慢），重试 3 次再判 FAIL。
   $directProxy = ''
@@ -184,11 +189,14 @@ function Invoke-Verify {
     Start-Sleep -Seconds 2
   }
   Write-Host "  SOCKS5 出口 (期望值)  : $directProxy"
-  $viaTun = (& curl.exe -s -m 25 http://ifconfig.me/ip 2>$null) -join ''
-  Write-Host "  curl.exe 经 TUN        : $viaTun"
-  if (-not $directProxy) { Write-Host '  → WARN SOCKS5 出口取不到（节点不可达？查 ccspeed 日志）'; $ok = $false }
-  elseif ($viaTun -and $viaTun -eq $directProxy) { Write-Host '  → PASS 列表内进程走 ccspeed' }
-  else { Write-Host '  → FAIL 列表内进程未走 ccspeed'; $ok = $false }
+  if (-not $directProxy) { Write-Host '  → FAIL SOCKS5 出口取不到（节点不可达？查 ccspeed 日志）'; $ok = $false; return }
+
+  if ($curlListed) {
+    $viaTun = (& curl.exe -s -m 25 http://ifconfig.me/ip 2>$null) -join ''
+    Write-Host "  curl.exe 经 TUN        : $viaTun"
+    if ($viaTun -and $viaTun -eq $directProxy) { Write-Host '  → PASS 列表内进程走 ccspeed' }
+    else { Write-Host '  → FAIL 列表内进程未走 ccspeed'; $ok = $false }
+  }
 
   # 未列表进程：用 .NET（进程名 powershell.exe）直取
   $plain = ''
