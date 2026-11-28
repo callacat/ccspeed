@@ -262,6 +262,40 @@ if [ "$HTTP_CODE" = "200" ]; then
 else
     echo "SKIP: 域名探测 got '$HTTP_CODE'（AVD 到 CC 节点不可达时为预期；真机验收必测）"
 fi
+say "CMP-446 控制台打开 / 返回（硬门，必须在引擎未停时跑）"
+# 顺序要求：本段必须在「停止释放」之前。曾放在 force-stop 之后，引擎已停 → 28981 无监听，
+# console.png 抓到的是 WebView 的 ERR_CONNECTION_REFUSED 报错页（run 46162186161 实锤）。
+# 同时先清掉可能残留在栈顶的系统页（电池白名单引导/授权框）。
+adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
+sleep 3
+CONSOLE_OK=0
+for i in 1 2 3; do
+    tap_via_uiautomator "ui_console_${i}.xml" "控制台" || true
+    sleep 2
+    RESUMED="$(adb shell dumpsys activity activities | grep -E "ResumedActivity" | head -2)"
+    echo "resumed[$i]: $RESUMED"
+    if echo "$RESUMED" | grep -q "ConsoleActivity"; then CONSOLE_OK=1; break; fi
+done
+if [ "$CONSOLE_OK" = "1" ]; then
+    # 等 WebView 把 28981 的页面渲染出来再截图（刚跳转时是白屏）。
+    for _w in 1 2 3 4 5; do
+        sleep 2
+        adb shell "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:28981/" 2>/dev/null | grep -q 200 && break
+    done
+    adb exec-out screencap -p > "$SHOTS/console.png"
+    echo "screenshot: $SHOTS/console.png ($(stat -c%s "$SHOTS/console.png" 2>/dev/null || echo 0) bytes)"
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+    BACK_STATE="$(adb shell dumpsys activity activities | grep -E "ResumedActivity" | head -1)"
+    echo "after back: $BACK_STATE"
+    echo "$BACK_STATE" | grep -q "MainActivity" \
+        && echo "console back -> MainActivity OK" \
+        || fail "控制台返回后未见 MainActivity"
+else
+    fail "控制台未打开（点「控制台」后 ResumedActivity 不是 ConsoleActivity）"
+fi
+
 adb shell "am force-stop $PKG" 2>/dev/null || true
 sleep 3
 if adb shell "ip -o addr show tun0" 2>/dev/null | grep -q "tun0"; then
@@ -302,33 +336,6 @@ else
 fi
 else
     echo "WARN: 无法获取已安装 APK 路径"
-fi
-
-say "CMP-446 控制台打开 / 返回（硬门）"
-# 先清掉可能残留在栈顶的系统页（电池白名单引导/授权框），否则 am start 只是把旧 task 带回前台。
-adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
-adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
-sleep 3
-CONSOLE_OK=0
-for i in 1 2 3; do
-    tap_via_uiautomator "ui_console_${i}.xml" "控制台" || true
-    sleep 2
-    RESUMED="$(adb shell dumpsys activity activities | grep -E "ResumedActivity" | head -2)"
-    echo "resumed[$i]: $RESUMED"
-    if echo "$RESUMED" | grep -q "ConsoleActivity"; then CONSOLE_OK=1; break; fi
-done
-if [ "$CONSOLE_OK" = "1" ]; then
-    adb exec-out screencap -p > "$SHOTS/console.png"
-    echo "screenshot: $SHOTS/console.png ($(stat -c%s "$SHOTS/console.png" 2>/dev/null || echo 0) bytes)"
-    adb shell input keyevent KEYCODE_BACK
-    sleep 1
-    BACK_STATE="$(adb shell dumpsys activity activities | grep -E "ResumedActivity" | head -1)"
-    echo "after back: $BACK_STATE"
-    echo "$BACK_STATE" | grep -q "MainActivity" \
-        && echo "console back -> MainActivity OK" \
-        || fail "控制台返回后未见 MainActivity"
-else
-    fail "控制台未打开（点「控制台」后 ResumedActivity 不是 ConsoleActivity）"
 fi
 
 say "结果"
