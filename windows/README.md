@@ -89,8 +89,8 @@ DNS 不走 ccspeed：`dns.final = local-dns (223.5.5.5)` 直连解析，避免�
 
 ## 5. 实测证据（beiling 100.64.0.3，Win11 26300 amd64）
 
-产物：`ccspeed.exe` sha256 `bfd22c4d…b724a`（本分支交叉编译），
-`sing-box.exe` v1.14.6 sha256 `fc8ccbf2…f7d419`（官方 release）。
+产物：`ccspeed.exe` sha256 `bfd22c4d55f1c687d81663b228c6ebcab82391c05bc3592a94d2461bc22b724a`（本分支交叉编译，`GOOS=windows GOARCH=amd64`），
+`sing-box.exe` v1.14.6 sha256 `FC8CCBF26EA9D351EC3D7484E6420427513ACA2B3D9520B5D68F23EFA2F7D419`（官方 release，`install.ps1` 内置同样校验）。
 
 ```
 install.ps1 -Verify（同一脚本自检，beiling 实跑）
