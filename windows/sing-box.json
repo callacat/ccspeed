@@ -1,0 +1,51 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      { "type": "udp", "tag": "local-dns", "server": "223.5.5.5" }
+    ],
+    "final": "local-dns",
+    "strategy": "ipv4_only"
+  },
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": ["172.19.0.1/30"],
+      "mtu": 1500,
+      "auto_route": true,
+      "strict_route": false,
+      "stack": "gvisor"
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "ccspeed",
+      "server": "127.0.0.1",
+      "server_port": 1081,
+      "version": "5"
+    },
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "auto_detect_interface": true,
+    "default_domain_resolver": "local-dns",
+    "rules": [
+      { "process_name": ["sing-box.exe", "ccspeed.exe"], "outbound": "direct" },
+      { "ip_cidr": ["100.64.0.0/10", "169.254.0.0/16"], "outbound": "direct" },
+      { "ip_is_private": true, "outbound": "direct" },
+
+      { "process_name": ["Discord.exe", "Steam.exe", "steamwebhelper.exe"], "network": "tcp", "outbound": "ccspeed" },
+      { "process_path_regex": ["(?i).*\\\\SteamApps\\\\common\\\\.*\\.exe$"], "network": "tcp", "outbound": "ccspeed" },
+      { "process_path_regex": ["(?i).*\\\\Discord\\\\.*"], "network": "tcp", "outbound": "ccspeed" },
+      { "process_path_regex": ["(?i).*\\\\Riot Games\\\\.*", "(?i).*\\\\Epic Games\\\\.*"], "network": "tcp", "outbound": "ccspeed" },
+      { "process_name": ["chrome.exe", "msedge.exe", "firefox.exe", "Telegram.exe"], "network": "tcp", "outbound": "ccspeed" },
+      { "process_name": ["curl.exe"], "network": "tcp", "outbound": "ccspeed" }
+    ],
+    "final": "direct"
+  }
+}
