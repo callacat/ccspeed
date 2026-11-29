@@ -68,6 +68,17 @@ func (s *state) udp() string {
 
 var st = &state{}
 
+// quitListener 供托盘「退出」关闭 SOCKS 监听；端口随进程退出释放。
+var quitListener net.Listener
+
+// quitApp 优雅退出：先关监听让 accept 返回，再结束进程。
+func quitApp() {
+	if quitListener != nil {
+		quitListener.Close()
+	}
+	os.Exit(0)
+}
+
 func main() {
 	listen := flag.String("listen", "127.0.0.1:1081", "SOCKS5 listen address")
 	node := flag.String("node", "", "fixed CC node host:port (empty = random per connection)")
@@ -249,10 +260,13 @@ func main() {
 	apiBaseVal = *apiBase
 	webAddrVal = *webAddr
 	listenAddrVal = ln.Addr().String()
+	quitListener = ln
 	printBanner(chosenNode, chosenDelay, ln.Addr().String(), *rotate)
 	if *webAddr != "" {
 		go startWeb(*webAddr)
 	}
+	// gui 版（无控制台）起托盘，控制台版维持原样；非 Windows 平台是空实现。
+	startTrayIfGUI()
 	for {
 		c, err := ln.Accept()
 		if err != nil {

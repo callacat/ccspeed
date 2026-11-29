@@ -157,6 +157,117 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  windows-smoke:
+    # 托盘是 Win32 交互行为，ubuntu 上只能验编译；这里用真 Windows 跑一遍
+    # 「gui 版起托盘窗口 → 菜单命令退出 → 端口释放」，console 版断言不起托盘。
+    needs: vet
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Build windows exes (CGO_ENABLED=0)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          go build -trimpath -ldflags="-s -w" -o dist/ccspeed-console.exe .
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/ccspeed-gui.exe .
+          Get-ChildItem dist | Format-Table Name,Length
+      - name: 端到端冒烟：托盘存在 / 退出释放端口 / console 版无托盘
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class W {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")]
+            public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam);
+          }
+          "@
+          $WM_COMMAND = 0x0111
+          $CMD_COPY = 2
+          $CMD_QUIT = 3
+
+          function Wait-Status($url) {
+            for ($i = 0; $i -lt 180; $i++) {
+              try { return (Invoke-RestMethod -Uri $url -TimeoutSec 2) } catch { Start-Sleep -Milliseconds 500 }
+            }
+            throw "控制台未就绪：$url"
+          }
+          function Wait-TrayWindow([int]$socksPort) {
+            for ($i = 0; $i -lt 60; $i++) {
+              # 注意：PowerShell 会把 $null 绑成空串，必须用 [NullString]::Value 传真 NULL
+              $h = [W]::FindWindow('ccspeedTrayWnd', [NullString]::Value)
+              if ($h -ne [IntPtr]::Zero) { return $h }
+              Start-Sleep -Milliseconds 250
+            }
+            throw "60s 内没找到托盘窗口（socks=$socksPort）"
+          }
+          function Port-Listening([int]$p) {
+            return [bool](Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue)
+          }
+
+          # ---- gui 版：无控制台 → 起托盘 ----
+          $p = Start-Process -FilePath dist\ccspeed-gui.exe -PassThru -ArgumentList `
+            '-node','127.0.0.1:9003','-listen','127.0.0.1:11081','-web','127.0.0.1:28982'
+          $st = Wait-Status 'http://127.0.0.1:28982/api/status'
+          Write-Host "status: listen=$($st.listen) nodes=$($st.nodes_source)"
+          if (-not (Port-Listening 11081)) { throw '11081 未监听' }
+          # 先把托盘相关日志打出来，失败时日志里能直接看到原因
+          Start-Sleep -Seconds 2
+          $logs = (Invoke-RestMethod -Uri 'http://127.0.0.1:28982/api/logs').lines
+          $logs | Where-Object { $_ -match 'tray:' } | ForEach-Object { Write-Host "log: $_" }
+          $hwnd = Wait-TrayWindow 11081
+          Write-Host "tray hwnd: $hwnd"
+          if (-not ($logs | Where-Object { $_ -match 'tray: (icon added|Shell_NotifyIcon)' })) {
+            throw '日志里没有托盘注册结果（tray: ...）'
+          }
+
+          # 复制 SOCKS5 地址（非硬门：CI 会话可能无剪贴板）
+          [void][W]::PostMessage($hwnd, $WM_COMMAND, [IntPtr]$CMD_COPY, [IntPtr]::Zero)
+          Start-Sleep -Milliseconds 800
+          try {
+            $clip = Get-Clipboard
+            Write-Host "clipboard: $clip"
+            if ($clip -notmatch '127\.0\.0\.1:11081') { Write-Warning "剪贴板内容不符：$clip" }
+          } catch { Write-Warning "剪贴板不可用（CI 会话限制）：$_" }
+
+          # 右键「退出」等价路径：给托盘窗口发 WM_COMMAND(id=3)
+          if (-not [W]::PostMessage($hwnd, $WM_COMMAND, [IntPtr]$CMD_QUIT, [IntPtr]::Zero)) {
+            throw 'PostMessage(WM_COMMAND/QUIT) 失败'
+          }
+          if (-not $p.WaitForExit(15000)) { $p.Kill(); throw '退出命令 15s 内未结束进程' }
+          Write-Host "gui 版退出码: $($p.ExitCode)"
+          Start-Sleep -Milliseconds 500
+          if (Port-Listening 11081) { throw '退出后 11081 仍在监听' }
+          # pwsh7 的 Invoke-RestMethod 超时异常不吃 -ErrorAction SilentlyContinue，用 try/catch 判「连不上=已退出」
+          $stillUp = $true
+          try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:28982/api/status' -TimeoutSec 2 } catch { $stillUp = $false }
+          if ($stillUp) { throw '退出后控制台仍可访问' }
+          Write-Host 'OK: gui 版托盘 + 退出释放端口'
+
+          # ---- console 版：有控制台 → 不建托盘窗口 ----
+          $c = Start-Process -FilePath dist\ccspeed-console.exe -PassThru -ArgumentList `
+            '-node','127.0.0.1:9003','-listen','127.0.0.1:11082','-web','127.0.0.1:28983'
+          $null = Wait-Status 'http://127.0.0.1:28983/api/status'
+          Start-Sleep -Seconds 2
+          if ([W]::FindWindow('ccspeedTrayWnd', [NullString]::Value) -ne [IntPtr]::Zero) {
+            $c.Kill(); throw 'console 版不应起托盘窗口'
+          }
+          $clogs = (Invoke-RestMethod -Uri 'http://127.0.0.1:28983/api/logs').lines
+          if (-not ($clogs | Where-Object { $_ -match 'tray: console attached' })) {
+            $c.Kill(); throw 'console 版日志里没有 tray: console attached'
+          }
+          $c.Kill()
+          Write-Host 'OK: console 版不起托盘'
+
   android:
     needs: [vet, build]
     runs-on: ubuntu-latest
@@ -324,7 +435,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [build, android, android-emulator]
+    needs: [build, android, android-emulator, windows-smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -377,6 +488,7 @@ jobs:
           echo "- Android thin-shell APK (Kotlin + VpnService + embedded ccspeed-linux-arm64 + hev-socks5-tunnel)" >> /tmp/release_notes.txt
           echo "- Binaries unsigned, Windows SmartScreen blocks first run (see README section 6)" >> /tmp/release_notes.txt
           echo "- Windows: ccspeed-windows-amd64-gui.exe = no console window (double-click friendly, auto-opens web console);" >> /tmp/release_notes.txt
+          echo "  tray icon with Open console / Copy SOCKS5 address / Quit (Quit = clean shutdown, releases port 1081)" >> /tmp/release_notes.txt
           echo "  ccspeed-windows-amd64.exe = console build kept for troubleshooting stdout" >> /tmp/release_notes.txt
           echo "- Windows set-proxy.ps1: one-click WinINET system proxy (socks=127.0.0.1:1081) for Chrome/Edge; -Off restores" >> /tmp/release_notes.txt
           gh release create "$TAG" \
