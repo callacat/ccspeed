@@ -247,9 +247,10 @@ jobs:
           Write-Host "gui 版退出码: $($p.ExitCode)"
           Start-Sleep -Milliseconds 500
           if (Port-Listening 11081) { throw '退出后 11081 仍在监听' }
-          if ((Invoke-RestMethod -Uri 'http://127.0.0.1:28982/api/status' -TimeoutSec 2 -ErrorAction SilentlyContinue)) {
-            throw '退出后控制台仍可访问'
-          }
+          # pwsh7 的 Invoke-RestMethod 超时异常不吃 -ErrorAction SilentlyContinue，用 try/catch 判「连不上=已退出」
+          $stillUp = $true
+          try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:28982/api/status' -TimeoutSec 2 } catch { $stillUp = $false }
+          if ($stillUp) { throw '退出后控制台仍可访问' }
           Write-Host 'OK: gui 版托盘 + 退出释放端口'
 
           # ---- console 版：有控制台 → 不建托盘窗口 ----
