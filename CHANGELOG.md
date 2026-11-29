@@ -9,6 +9,16 @@
 
 ## [Unreleased]
 
+### Added
+- `GET /api/latency?addr=`：单点测速接口，只探测不改选中态（复用 `probeLatency`）。
+- 控制台节点行「测速」按钮与延迟显示（`xx ms` / 超时 / 失败，结果自带缓存）。
+- 控制台暗/亮主题切换：CSS 变量拆成两套，选择存 `localStorage`，首屏前置应用防闪白。
+
+### Changed
+- 展开一个节点分组不再把同排其他分组拉成等高（`.groups { align-items:start }`）。
+- CI 新增 `changelog` 门禁：改动行为面源码（Go 核心 / Android）必须同提交更新本文件，
+  确属无需记录时在 commit message 加 `[skip-changelog]` 显式豁免。
+
 ## [1.0.16] - 2026-11-29
 
 ### Added
@@ -27,7 +37,11 @@
 - 凭据失效 / 上游返回 401 时回退内置节点并标记 `cred_state=invalid`，
   不再直接「api returned no nodes」退出。
 - `POST /api/config` 的 `nodes_url` 用指针区分「未传」与「传空=清除订阅」。
-- Web 控制台只绑回环地址，撤销早前「127.0.0.1 改写为 0.0.0.0」的兼容逻辑。
+- 控制台绑定收尾：修复 1.0.15 未清除的兼容分支，回环地址不再被改绑。
+
+### Removed
+- 移除 Web 控制台把 `127.0.0.1` 自动改写为 `0.0.0.0` 的兼容逻辑
+  （1.0.6 / 1.0.8 为 AVD 浏览器访问引入），控制台只绑回环。
 
 ## [1.0.15] - 2026-11-29
 
@@ -36,7 +50,7 @@
 
 ### Fixed
 - 控制台状态区在手机宽度下改单列，长值不再逐字符断行。
-- 控制台状态区 / 节点信息 / 展开区被轮询刷新自动收起。
+- 控制台状态区 / 节点信息 / 展开区被轮询刷新时自动收起。
 - 系统撤销 VPN 授权（`onRevoke`）后主界面自动回到「未连接」。
 - 控制台只绑回环（补正 1.0.6 / 1.0.8 的 0.0.0.0 绑定）。
 
@@ -60,12 +74,20 @@
 - release job 复用 emulator 已验证的同一 APK，避免发布过期 jniLibs。
 - 控制台截图探针移到停止段之前，并加 `--tries=1` 避免 CI 空耗。
 
+### Deprecated
+- CC 节点 UDP 转发路径：实测不可用（CMP-444），DNS 改走 TCP 隧道；
+  非 53 端口 UDP 仅保留尽力而为，不再作为可靠通道。
+
 ### Fixed
-- 移除 `protectSocket` 跨进程 fd IPC 死代码；改为 self 不进 VPN、
-  排除 LAN/CGNAT 路由、停止时同步 teardown。
 - 修复白名单模式与 `addDisallowedApplication` 混用、`IpPrefix` 编译错误。
+- 停止操作改为同步 teardown（native 进程 / TUN / 端口）。
+- App 自身排除出 VPN，并排除 LAN/CGNAT 路由。
 - 替换已失效的内置回退节点。
 - 出口门给 75 秒建链窗口，节点不可达时显式 SKIP 而不是假绿。
+
+### Removed
+- 移除 Android `protectSocket` 跨进程 fd IPC（SCM_RIGHTS）死代码，
+  改由 VpnService 自身排除 + 路由排除实现同等效果。
 
 ## [1.0.13] - 2026-11-26
 
