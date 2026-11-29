@@ -38,10 +38,10 @@ func withUpdateServer(t *testing.T, handler http.HandlerFunc) {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	oldURL, oldVersion := updateManifestURL, version
-	updateManifestURL, version = srv.URL, "1.0.17"
+	oldURL, oldVersion := updateReleaseAPI, version
+	updateReleaseAPI, version = srv.URL, "1.0.17"
 	t.Cleanup(func() {
-		updateManifestURL, version = oldURL, oldVersion
+		updateReleaseAPI, version = oldURL, oldVersion
 		resetUpdateCache()
 	})
 	resetUpdateCache()
@@ -51,17 +51,21 @@ func TestCheckUpdateFetchesOnceAndCaches(t *testing.T) {
 	var hits int32
 	withUpdateServer(t, func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hits, 1)
-		w.Write([]byte(`{"version":"1.0.18","url":"https://example.com/releases"}`))
+		if r.Header.Get("User-Agent") == "" {
+			http.Error(w, "missing UA", http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(`{"tag_name":"v1.0.18","html_url":"https://example.com/releases/tag/v1.0.18"}`))
 	})
 
 	got := checkUpdate()
 	if !got.HasUpdate || got.Latest != "1.0.18" || got.Current != "1.0.17" ||
-		got.URL != "https://example.com/releases" {
+		got.URL != "https://example.com/releases/tag/v1.0.18" {
 		t.Fatalf("unexpected: %+v", got)
 	}
 	checkUpdate()
 	if n := atomic.LoadInt32(&hits); n != 1 {
-		t.Fatalf("manifest fetched %d times, want 1 (6h cache)", n)
+		t.Fatalf("release fetched %d times, want 1 (6h cache)", n)
 	}
 }
 

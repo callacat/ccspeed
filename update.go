@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// updateManifestURL 最新版本清单（gist，匿名可读）；变量形式便于测试替换。
-var updateManifestURL = "https://gist.githubusercontent.com/callacat/f1003d314da0a2ee0898e8101f490d14/raw/version.json"
+// updateReleaseAPI 最新 Release（公开仓匿名可查）；变量形式便于测试替换。
+var updateReleaseAPI = "https://api.github.com/repos/callacat/ccspeed/releases/latest"
 
-// updateCacheTTL 6 小时：控制台/APK 刷新再频繁也不重复打 gist。
+// updateCacheTTL 6 小时：GitHub 匿名 API 限 60 次/小时/IP，不缓存会被限流。
 const updateCacheTTL = 6 * time.Hour
 
 type updateInfo struct {
@@ -66,10 +66,17 @@ func versionParts(v string) []int {
 	return out
 }
 
-// fetchLatest 拉版本清单；任何失败都返回空串，界面静默不报错。
+// fetchLatest 拉 GitHub latest Release；任何失败都返回空串，界面静默不报错。
+// 必须带 User-Agent，GitHub API 对无 UA 请求返回 403。
 func fetchLatest() (string, string) {
+	req, err := http.NewRequest(http.MethodGet, updateReleaseAPI, nil)
+	if err != nil {
+		return "", ""
+	}
+	req.Header.Set("User-Agent", "ccspeed-update-check")
+	req.Header.Set("Accept", "application/vnd.github+json")
 	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(updateManifestURL)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", ""
 	}
@@ -77,14 +84,18 @@ func fetchLatest() (string, string) {
 	if resp.StatusCode != http.StatusOK {
 		return "", ""
 	}
-	var m struct {
-		Version string `json:"version"`
-		URL     string `json:"url"`
+	var rel struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
 		return "", ""
 	}
-	return strings.TrimSpace(m.Version), strings.TrimSpace(m.URL)
+	latest := strings.TrimLeft(strings.TrimSpace(rel.TagName), "vV")
+	if latest == "" {
+		return "", ""
+	}
+	return latest, strings.TrimSpace(rel.HTMLURL)
 }
 
 // checkUpdate 带 6h 缓存（成功与失败都缓存，避免失败时每刷都重试）。
