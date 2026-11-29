@@ -10,10 +10,12 @@
 ## [Unreleased]
 
 ### Added
-- 检查更新（CMP-477）：`GET /api/update` 服务端拉 gist 版本清单（3s 超时、失败静默、结果缓存
-  6 小时），版本号去掉 `v` 后按 `x.y.z` 数字逐段比较；控制台 header 显示当前版本，有新版本时显示
-  `v旧 → v新`，新版本号蓝色可点、新标签页打开下载地址；APK 首页版本号每次进入前台查一次，
-  有新版本时同样显示并可点（`Intent.ACTION_VIEW`）。
+- 检查更新（CMP-477）：`GET /api/update` 服务端拉 GitHub Release API
+  （`/releases/latest`，带 `User-Agent`，3s 超时、失败静默、成功结果缓存
+  6 小时、限流保护，失败不缓存以便下次重试），`tag_name` 去掉 `v` 后按 `x.y.z` 数字逐段比较，跳转 `html_url`；
+  控制台 header 显示当前版本，有新版本时显示
+  `v旧 → v新`，新版本号蓝色可点、新标签页打开下载地址；APK 首页版本号每次进入前台查一次
+  （核心未就绪时自动重试至多 20s），有新版本时同样显示并可点（`Intent.ACTION_VIEW`）。
 - 分应用代理页搜索框（CMP-477）：按应用名 / 包名不区分大小写过滤，过滤重建列表时从
   `PerAppConfig` 回读选中集合保住勾选，清空搜索恢复全量。
 

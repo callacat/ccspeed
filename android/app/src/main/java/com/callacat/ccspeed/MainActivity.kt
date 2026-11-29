@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private var statusJob: Job? = null
     /** 每次进入前台只查一次更新，避免来回切页反复请求。 */
     private var updateChecked = false
+    private var updateJob: Job? = null
 
     private val vpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -117,31 +118,42 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         updateChecked = false
+        updateJob?.cancel()
+        updateJob = null
     }
 
     private fun currentVersion(): String = BuildConfig.VERSION_NAME.trimStart('v')
 
-    /** 走本机核心 /api/update（6h 缓存）；核心未启动或失败时静默保持当前版本号。 */
+    /** 走本机核心 /api/update（6h 缓存）；核心未启动时重试数次，全失败则静默保持当前版本号。 */
     private fun checkUpdate() {
-        lifecycleScope.launch {
-            val info = withContext(Dispatchers.IO) { runCatching { fetchUpdate() }.getOrNull() }
-                ?: return@launch
-            if (info.hasUpdate && info.latest.isNotBlank()) {
-                versionText.text = getString(
-                    R.string.main_version_update,
-                    currentVersion(),
-                    info.latest.trimStart('v'),
-                )
-                versionText.setTextColor(
-                    MaterialColors.getColor(versionText, com.google.android.material.R.attr.colorPrimary),
-                )
-                if (info.url.isNotBlank()) {
-                    versionText.isClickable = true
-                    versionText.setOnClickListener { openExternal(info.url) }
+        updateJob = lifecycleScope.launch {
+            repeat(UPDATE_RETRIES) { attempt ->
+                val info = withContext(Dispatchers.IO) { runCatching { fetchUpdate() }.getOrNull() }
+                if (info != null) {
+                    renderUpdate(info)
+                    return@launch
                 }
-            } else {
-                versionText.text = getString(R.string.main_version, currentVersion())
+                if (attempt < UPDATE_RETRIES - 1) delay(UPDATE_RETRY_DELAY_MS)
             }
+        }
+    }
+
+    private fun renderUpdate(info: UpdateInfo) {
+        if (info.hasUpdate && info.latest.isNotBlank()) {
+            versionText.text = getString(
+                R.string.main_version_update,
+                currentVersion(),
+                info.latest.trimStart('v'),
+            )
+            versionText.setTextColor(
+                MaterialColors.getColor(versionText, com.google.android.material.R.attr.colorPrimary),
+            )
+            if (info.url.isNotBlank()) {
+                versionText.isClickable = true
+                versionText.setOnClickListener { openExternal(info.url) }
+            }
+        } else {
+            versionText.text = getString(R.string.main_version, currentVersion())
         }
     }
 
@@ -330,5 +342,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "ccspeed-main"
         private const val REQ_VPN = 1001
+        // 冷启动时核心可能还没起来：重试 10 次 / 2s 间隔，覆盖约 20s 启动窗口
+        private const val UPDATE_RETRIES = 10
+        private const val UPDATE_RETRY_DELAY_MS = 2000L
     }
 }
