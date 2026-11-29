@@ -283,7 +283,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			SocksUser string `json:"socks_user"`
 			SocksPass string `json:"socks_pass"`
 			WebAddr   string `json:"web_addr"`
-			NodesURL  string `json:"nodes_url"`
+			NodesURL  *string `json:"nodes_url"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -301,8 +301,9 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		cur.SocksUser = in.SocksUser
 		cur.SocksPass = in.SocksPass
-		if in.NodesURL != "" {
-			cur.NodesURL = in.NodesURL
+		if in.NodesURL != nil {
+			// 传空字符串 = 清除订阅（回退内置/API）
+			cur.NodesURL = *in.NodesURL
 		}
 		if in.WebAddr != "" {
 			cur.WebAddr = in.WebAddr
