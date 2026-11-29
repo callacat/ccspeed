@@ -19,6 +19,7 @@
     <string name="main_socks_hint">SOCKS5 127.0.0.1:1081</string>
     <string name="main_version">壳 %1$s</string>
     <string name="main_crash">上次崩溃：%1$s</string>
+    <string name="vpn_revoked">VPN 已断开</string>
     <string name="vpn_conflict">VPN 冲突：其他 VPN（如 Tailscale）占用中，请关闭后重试</string>
     <string name="vpn_auth_denied">VpnService 授权被拒</string>
 

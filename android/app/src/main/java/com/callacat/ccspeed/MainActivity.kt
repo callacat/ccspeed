@@ -40,15 +40,23 @@ class MainActivity : AppCompatActivity() {
     private var wantVpn = false
     private var statusJob: Job? = null
 
-    private val vpnConflictReceiver = object : BroadcastReceiver() {
+    private val vpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == CcspeedVpnService.ACTION_VPN_CONFLICT) {
-                runOnUiThread {
+            when (intent?.action) {
+                CcspeedVpnService.ACTION_VPN_CONFLICT -> runOnUiThread {
                     wantVpn = false
                     renderToggle()
                     statusTitle.text = getString(R.string.main_status_disconnected)
                     statusDetail.text = getString(R.string.vpn_conflict)
                     Toast.makeText(this@MainActivity, R.string.vpn_conflict, Toast.LENGTH_LONG).show()
+                }
+                // 用户从系统状态栏/设置断开 VPN：壳要自己回到未连接态，不能等用户手动点
+                CcspeedVpnService.ACTION_VPN_REVOKED -> runOnUiThread {
+                    wantVpn = false
+                    renderToggle()
+                    statusTitle.text = getString(R.string.main_status_disconnected)
+                    statusDetail.text = getString(R.string.main_status_idle_hint)
+                    Toast.makeText(this@MainActivity, R.string.vpn_revoked, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -82,8 +90,11 @@ class MainActivity : AppCompatActivity() {
 
         showCrashLogIfAny()
         registerReceiver(
-            vpnConflictReceiver,
-            IntentFilter(CcspeedVpnService.ACTION_VPN_CONFLICT),
+            vpnStateReceiver,
+            IntentFilter().apply {
+                addAction(CcspeedVpnService.ACTION_VPN_CONFLICT)
+                addAction(CcspeedVpnService.ACTION_VPN_REVOKED)
+            },
             Context.RECEIVER_NOT_EXPORTED,
         )
 
@@ -188,7 +199,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         statusJob?.cancel()
-        try { unregisterReceiver(vpnConflictReceiver) } catch (_: Throwable) {}
+        try { unregisterReceiver(vpnStateReceiver) } catch (_: Throwable) {}
     }
 
     private fun onStartClicked() {

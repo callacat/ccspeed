@@ -35,7 +35,9 @@ button.sm{padding:3px 9px;font-size:12px}
 .group>summary{padding:8px 10px;background:#151824;cursor:pointer;font-weight:600;font-size:13px;list-style:none}
 .group>summary::-webkit-details-marker{display:none}
 .node{display:flex;align-items:center;gap:8px;padding:7px 10px;border-top:1px solid var(--line);font-size:12px}
-.node .n{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.node .n{min-width:0;flex:1;line-height:1.35}
+.node .n .nm{color:var(--fg);font-weight:500;overflow-wrap:anywhere}
+.node .n .ad{color:var(--mut);font-size:11px;overflow-wrap:anywhere}
 .node.cur .n{color:var(--acc)}
 .node .ms{color:var(--mut);font-variant-numeric:tabular-nums;min-width:56px;text-align:right}
 pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;padding:10px;height:220px;overflow:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#b9c2d4;white-space:pre-wrap;word-break:break-all;margin:0}
@@ -45,9 +47,9 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
 @keyframes r{to{transform:rotate(360deg)}}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
 @media (max-width: 480px){
-  .kv{grid-template-columns:1fr;gap:6px 0}
-  .kv dt{font-weight:600;color:var(--mut)}
-  .kv dd{margin:0 0 8px;padding-left:4px;border-left:3px solid var(--line)}
+  .kv{grid-template-columns:88px 1fr;gap:7px 10px;font-size:13px}
+  .kv dt{color:var(--mut);font-weight:500}
+  .kv dd{margin:0;padding:0;border:0}
   header{gap:8px}
   .pill{font-size:11px;padding:2px 8px}
   main{padding:12px;gap:12px}
@@ -138,9 +140,16 @@ async function refreshStatus(){
     $('udp_node').textContent=s.udp_node||'-';
   }catch(e){$('pill-listen').textContent='离线';$('pill-listen').className='pill warn'}
 }
-async function refreshNodes(){
+let nodesSig='';
+async function refreshNodes(force){
   try{
     const list=await jget('/api/nodes');
+    const sig=JSON.stringify(list.map(n=>n.addr+'|'+n.name+'|'+n.group));
+    $('nodes-hint').textContent=list.length+' 个';
+    // 无变化不重绘：重绘会重建 details，把用户展开的选择框收起
+    if(!force && sig===nodesSig) return;
+    nodesSig=sig;
+    const openGroups=new Set(Array.from(document.querySelectorAll('details.group[open]')).map(d=>d.dataset.g));
     const g={};
     for(const n of list){(g[n.group]=g[n.group]||[]).push(n)}
     const box=$('groups');
@@ -149,6 +158,8 @@ async function refreshNodes(){
     for(const grp of Object.keys(g).sort()){
       const d=document.createElement('details');
       d.className='group';
+      d.dataset.g=grp;
+      if(openGroups.has(grp)) d.open=true;
       const sum=document.createElement('summary');
       sum.textContent=grp+' ('+g[grp].length+')';
       d.appendChild(sum);
@@ -156,8 +167,8 @@ async function refreshNodes(){
         const row=document.createElement('div');
         row.className='node'+(nd.addr===window.cur?' cur':'');
         const n=document.createElement('span');n.className='n';
-        const nm=document.createElement('div');nm.textContent=nd.name;
-        const ad=document.createElement('div');ad.style.color='var(--mut)';ad.textContent=nd.addr;
+        const nm=document.createElement('div');nm.className='nm';nm.textContent=nd.name;
+        const ad=document.createElement('div');ad.className='ad';ad.textContent=nd.addr;
         n.append(nm,ad);
         row.append(n);
         const b=document.createElement('button');
@@ -178,7 +189,7 @@ async function selectNode(addr,btn){
     const d=await r.json();
     if(!r.ok)throw new Error(d.error||r.status);
     window.cur=addr;toast('已切到 '+addr+'（'+(d.latency_ms||'?')+' ms）；老连接不受影响');
-    refreshStatus();refreshNodes();
+    refreshStatus();refreshNodes(true);
   }catch(e){toast('切换失败：'+e.message)}
   finally{btn.disabled=false;btn.textContent=old}
 }
@@ -199,7 +210,7 @@ async function refast(){
     }
     if(best){const r=await fetch('/api/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addr:best})});toast('最快 '+best+' ('+bestD+' ms)')}
     else toast('未能选出可用节点');
-    refreshStatus();refreshNodes();
+    refreshStatus();refreshNodes(true);
   }catch(e){toast('测速失败：'+e.message)}
 }
 async function refreshLogs(){
@@ -229,12 +240,12 @@ async function saveCfg(){
     toast('已保存');refreshConfig();refreshStatus();
   }catch(e){toast('保存失败：'+e.message)}
 }
-$('btn-refresh').onclick=()=>{refreshStatus();refreshNodes();refreshLogs()};
+$('btn-refresh').onclick=()=>{refreshStatus();refreshNodes(true);refreshLogs()};
 $('btn-refast').onclick=refast;
 $('btn-save').onclick=saveCfg;
-refreshStatus();refreshNodes();refreshConfig();refreshLogs();
+refreshStatus();refreshNodes(true);refreshConfig();refreshLogs();
 setInterval(()=>{refreshStatus();refreshLogs()},3000);
-setInterval(refreshNodes,15000);
+setInterval(()=>refreshNodes(),15000);
 </script>
 </body>
 </html>

@@ -44,7 +44,13 @@ class CcspeedVpnService : VpnService() {
         return START_STICKY
     }
 
+    /** 用户在系统状态栏/设置里断开 VPN 时回调。必须自包含：停引擎 + 关 tun + 通知 UI。 */
     override fun onRevoke() {
+        Log.i(TAG, "onRevoke: VPN revoked by system/user")
+        teardown()
+        CcspeedRuntime.stop()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        sendBroadcast(Intent(ACTION_VPN_REVOKED))
         stopSelf()
     }
 
@@ -236,6 +242,8 @@ class CcspeedVpnService : VpnService() {
         private const val ACTION_STOP = "com.callacat.ccspeed.action.STOP"
         /** 广播 action：VPN 接口被其他应用（如 Tailscale）占用 */
         const val ACTION_VPN_CONFLICT = "com.callacat.ccspeed.action.VPN_CONFLICT"
+        /** 广播 action：VPN 被系统/用户在状态栏断开 */
+        const val ACTION_VPN_REVOKED = "com.callacat.ccspeed.action.VPN_REVOKED"
 
         /** tun0 是否已建立；选择页据此判断要不要重启 VPN */
         @Volatile
