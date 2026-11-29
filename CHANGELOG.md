@@ -18,6 +18,10 @@
   通知区图标 + 右键菜单「打开控制台 / 复制 SOCKS5 地址 / 退出」，左键双击打开控制台；
   「退出」摘托盘、关 SOCKS5 监听并结束进程（无窗口版唯一的关闭入口）。图标内嵌
   `assets/ccspeed.ico`；只在不带控制台的进程里启用，控制台版不起托盘。
+- `-fallback-proxy` / `CC_FALLBACK_PROXY` 与 `-fallback-domains`：CC 链路对
+  `www.google.com`、`www.youtube.com` 等域名做 SNI/Host 拦截（解析到真实 IP 也被重置），
+  这些域名可改走本地 SOCKS5 上游；未配置时行为不变。
+- `-dns` / `CC_DNS`：可信本地 DNS，隧道解析失败时兜底。
 
 ### Changed
 - Windows 打开浏览器改用 `rundll32 url.dll,FileProtocolHandler`，不再 `cmd /c start`
@@ -31,6 +35,13 @@
 - 展开一个节点分组不再把同排其他分组拉成等高（`.groups { align-items:start }`）。
 - CI 新增 `changelog` 门禁：改动行为面源码（Go 核心 / Android）必须同提交更新本文件，
   确属无需记录时在 commit message 加 `[skip-changelog]` 显式豁免。
+
+### Fixed
+- 域名解析改为优先经节点隧道（`resolveIPv4ViaTunnel`）：本地 DNS 被污染时
+  （CT103 上 223.5.5.5 把 `www.google.com` 答成 Facebook IP）仍能拿到真实 A 记录；
+  结果按 TTL 缓存，隧道失败时回退可信本地 DNS / 公共 DNS。
+- `publicResolvers` 顺序：223.5.5.5 提到最前，1.1.1.1/8.8.8.8 后置（国内 TCP 53 被 reset，
+  先试只会白等超时）。
 
 ## [1.0.16] - 2026-11-29
 
