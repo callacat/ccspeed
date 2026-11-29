@@ -203,7 +203,8 @@ jobs:
           }
           function Wait-TrayWindow([int]$socksPort) {
             for ($i = 0; $i -lt 60; $i++) {
-              $h = [W]::FindWindow('ccspeedTrayWnd', $null)
+              # 注意：PowerShell 会把 $null 绑成空串，必须用 [NullString]::Value 传真 NULL
+              $h = [W]::FindWindow('ccspeedTrayWnd', [NullString]::Value)
               if ($h -ne [IntPtr]::Zero) { return $h }
               Start-Sleep -Milliseconds 250
             }
@@ -256,7 +257,7 @@ jobs:
             '-node','127.0.0.1:9003','-listen','127.0.0.1:11082','-web','127.0.0.1:28983'
           $null = Wait-Status 'http://127.0.0.1:28983/api/status'
           Start-Sleep -Seconds 2
-          if ([W]::FindWindow('ccspeedTrayWnd', $null) -ne [IntPtr]::Zero) {
+          if ([W]::FindWindow('ccspeedTrayWnd', [NullString]::Value) -ne [IntPtr]::Zero) {
             $c.Kill(); throw 'console 版不应起托盘窗口'
           }
           $clogs = (Invoke-RestMethod -Uri 'http://127.0.0.1:28983/api/logs').lines
