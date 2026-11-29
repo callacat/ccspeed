@@ -124,6 +124,12 @@ func main() {
 	st.socksPass = *socksPass
 	fallbackProxy = *fbProxy
 	fallbackDomains = parseDomains(*fbDomains)
+	trustedDNS = *trustedDNSFlag
+	cfg := loadConfig()
+	if *upstreamFlag == "" && cfg.Upstream != "" {
+		// 配置文件里配了上游（Android 壳/桌面双击启动都走这里）
+		*upstreamFlag = cfg.Upstream
+	}
 	if *upstreamFlag != "" {
 		var e error
 		if upstreamProxy, upstreamUser, upstreamPass, e = parseUpstream(*upstreamFlag); e != nil {
@@ -131,8 +137,6 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	trustedDNS = *trustedDNSFlag
-	cfg := loadConfig()
 	if cfg.WebAddr != "" && *webAddr == "127.0.0.1:28981" {
 		// 未显式给 -web 时允许配置文件覆盖默认端口。
 		*webAddr = cfg.WebAddr
@@ -619,6 +623,13 @@ func probeLatency(node, id string, ip net.IP) (time.Duration, error) {
 }
 
 func pickFastest(nodes []string, id string) (string, time.Duration) {
+	// upstream 模式节点不参与转发，跳过探测（否则要等 12 个 CC 节点逐个超时）。
+	if upstreamProxy != "" {
+		if len(nodes) == 0 {
+			return "", 0
+		}
+		return nodes[0], 0
+	}
 	ip, err := resolveIPv4("example.com")
 	if err != nil || len(nodes) == 0 {
 		if len(nodes) == 0 {

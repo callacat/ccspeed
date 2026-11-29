@@ -79,6 +79,9 @@ type configFile struct {
 	// NodesURL 用户自建订阅：JSON（["ip:port"] 或 [{"addr":"ip:port","name":"..."}]）
 	// 优先级最高：订阅成功就完全替代内置/API 节点。
 	NodesURL string `json:"nodes_url,omitempty"`
+	// Upstream 全流量上游 SOCKS5（-upstream 的持久化形式）：Android 壳只传
+	// -listen/-web，配在这里即可让手机走上游而不必改命令行。
+	Upstream string `json:"upstream,omitempty"`
 }
 
 // configPath 返回配置文件路径。
@@ -300,6 +303,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			"api_base":       apiBaseVal,
 			"web_addr":       webAddrVal,
 			"socks_user_set": st.socksUser != "",
+			"upstream_set":   upstreamProxy != "",
 			"from_file":      cfg.APIAuth != "",
 			"config_path":    configPath(),
 		})
@@ -312,6 +316,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			SocksPass string `json:"socks_pass"`
 			WebAddr   string `json:"web_addr"`
 			NodesURL  *string `json:"nodes_url"`
+			Upstream  *string `json:"upstream"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -333,6 +338,10 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			// 传空字符串 = 清除订阅（回退内置/API）
 			cur.NodesURL = *in.NodesURL
 		}
+		if in.Upstream != nil {
+			// 传空字符串 = 清除上游（重启后回 CC 节点模式）
+			cur.Upstream = *in.Upstream
+		}
 		if in.WebAddr != "" {
 			cur.WebAddr = in.WebAddr
 		}
@@ -344,7 +353,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 		st.socksUser = cur.SocksUser
 		st.socksPass = cur.SocksPass
 		st.mu.Unlock()
-		writeJSON(w, map[string]any{"ok": true, "saved": configPath(), "note": "api 凭据与 Web 端口重启后生效；SOCKS5 鉴权即时生效"})
+		writeJSON(w, map[string]any{"ok": true, "saved": configPath(), "note": "api 凭据、上游与 Web 端口重启后生效；SOCKS5 鉴权即时生效"})
 	default:
 		http.Error(w, "GET/POST only", http.StatusMethodNotAllowed)
 	}
