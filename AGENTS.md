@@ -63,6 +63,8 @@ arm64 / x86_64 两份 `libccspeed.so` 放进 `jniLibs`，再打 APK。
 ## 文档
 
 - `CHANGELOG.md` —— 每版变更（Keep a Changelog）。**每次发版必须同步更新，否则不许打 tag。**
+  **CI 已强制**（`changelog` job）：改 `main/web/ui/udp/secrets.go` 或 `android/**/*.kt|*.gradle`
+  但没同提交改 `CHANGELOG.md` → 红。确属无需记录的改动在 commit message 加 `[skip-changelog]`（进 git log，可审计）。
 - `docs/architecture.md` —— 模块职责表 + 三条数据流（节点来源 / TCP 隧道 / Android VpnService）。
 - `docs/handover.md` —— 其他 AI/新人的 5 分钟上手路径与已知坑。
 - `README.md` —— 用户视角：全部参数、控制台 API、APK/Windows 用法。

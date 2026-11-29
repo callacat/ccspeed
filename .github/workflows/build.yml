@@ -12,6 +12,40 @@ permissions:
   contents: write
 
 jobs:
+  changelog:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 行为面改动必须同提交更新 CHANGELOG.md
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+          fi
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "skip: 无 base commit（新分支 / 首次推送 / tag）"
+            exit 0
+          fi
+          CHANGED="$(git diff --name-only "$BASE" "$HEAD")"
+          echo "--- changed ---"; echo "$CHANGED"
+          BEHAVIOR=0
+          echo "$CHANGED" | grep -qE '^(main|web|ui|udp|secrets)\.go$' && BEHAVIOR=1
+          echo "$CHANGED" | grep -qE '^android/.*\.(kt|gradle)$' && BEHAVIOR=1
+          [ "$BEHAVIOR" = "0" ] && { echo "ok: 非行为面改动"; exit 0; }
+          echo "$CHANGED" | grep -q '^CHANGELOG\.md$' && { echo "ok: CHANGELOG 已同提交更新"; exit 0; }
+          if git log --format=%B "$BASE..$HEAD" | grep -q '\[skip-changelog\]'; then
+            echo "ok: commit message 显式豁免 [skip-changelog]（可审计）"; exit 0
+          fi
+          echo "::error::行为面改动（Go 核心 / Android 源码）必须同一次提交更新 CHANGELOG.md；确属无需记录的改动，在 commit message 加 [skip-changelog]"
+          exit 1
+
   vet:
     runs-on: ubuntu-latest
     steps:
