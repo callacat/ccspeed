@@ -279,13 +279,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
+      # 内核版本号与 APK versionName 同源（CMP-477）：/api/update 的 current 读它，
+      # 不注入一直是 dev，App 会永远显示「有新版本」。
       - name: Build Android libccspeed.so (arm64)
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o android/app/src/main/jniLibs/arm64-v8a/libccspeed.so .
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.1.0-round${GITHUB_RUN_NUMBER}"; fi
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=$V" -o android/app/src/main/jniLibs/arm64-v8a/libccspeed.so .
           sha256sum android/app/src/main/jniLibs/arm64-v8a/libccspeed.so
       - name: Build Android libccspeed.so (x86_64)
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o android/app/src/main/jniLibs/x86_64/libccspeed.so .
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.1.0-round${GITHUB_RUN_NUMBER}"; fi
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$V" -o android/app/src/main/jniLibs/x86_64/libccspeed.so .
           sha256sum android/app/src/main/jniLibs/x86_64/libccspeed.so
       - uses: actions/setup-java@v4
         with:

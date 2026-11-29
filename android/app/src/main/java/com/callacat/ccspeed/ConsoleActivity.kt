@@ -24,6 +24,7 @@ class ConsoleActivity : AppCompatActivity() {
         "http://10.200.0.2:28981/",
         "http://10.0.2.2:28981/",
     )
+    private val localHosts = setOf("127.0.0.1", "10.200.0.2", "10.0.2.2")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +49,14 @@ class ConsoleActivity : AppCompatActivity() {
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         }
         web.webViewClient = object : WebViewClient() {
+            // 版本更新等外链不在控制台 WebView 里打开，避免把控制台本身导航走。
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val host = request.url?.host ?: return false
+                if (host in localHosts) return false
+                openInBrowser(request.url.toString())
+                return true
+            }
+
             override fun onReceivedError(
                 view: WebView,
                 request: WebResourceRequest?,

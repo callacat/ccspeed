@@ -4,8 +4,11 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -22,7 +25,10 @@ class PerAppProxyActivity : AppCompatActivity() {
 
     private lateinit var list: ListView
     private lateinit var hint: TextView
-    private var entries: List<AppEntry> = emptyList()
+    private lateinit var search: EditText
+    private var allEntries: List<AppEntry> = emptyList()
+    /** 当前过滤后展示的条目；点击按下标回查必须用它，不能再用全量。 */
+    private var shown: List<AppEntry> = emptyList()
     /** 初次载入时抑制回调，避免把 UI 初始化当成用户改动去重启 VPN */
     private var loading = true
     /** 连续勾选合并成一次重启，避免每点一下都断流 */
@@ -52,32 +58,63 @@ class PerAppProxyActivity : AppCompatActivity() {
             textSize = 14f
             setPadding(0, 8, 0, 16)
         }
+        search = EditText(this).apply {
+            hint = "搜索应用（名称或包名）"
+            setSingleLine()
+            setPadding(0, 12, 0, 12)
+        }
         list = ListView(this).apply {
             choiceMode = ListView.CHOICE_MODE_MULTIPLE
         }
         root.addView(switch)
         root.addView(hint)
+        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
 
-        entries = loadLaunchableApps()
-        list.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_list_item_multiple_choice,
-            entries.map { it.label },
-        )
-        val selected = PerAppConfig.selected(this)
-        entries.forEachIndexed { i, e -> list.setItemChecked(i, e.pkg in selected) }
+        allEntries = loadLaunchableApps()
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                applyFilter(s?.toString().orEmpty())
+            }
+        })
         list.setOnItemClickListener { _, _, position, _ ->
+            val entry = shown.getOrNull(position) ?: return@setOnItemClickListener
             val current = PerAppConfig.selected(this).toMutableSet()
-            if (list.isItemChecked(position)) current.add(entries[position].pkg)
-            else current.remove(entries[position].pkg)
+            if (list.isItemChecked(position)) current.add(entry.pkg)
+            else current.remove(entry.pkg)
             PerAppConfig.setSelected(this, current)
             updateHint()
             scheduleRestart()
         }
+        applyFilter("")
         loading = false
         updateHint()
+    }
+
+    /**
+     * 按名称/包名过滤重建列表。重建会清空 ListView 勾选态，
+     * 必须从 PerAppConfig 读回选中集合重新打勾，否则过滤后勾选全丢。
+     */
+    private fun applyFilter(queryRaw: String) {
+        val query = queryRaw.trim().lowercase()
+        shown = if (query.isEmpty()) {
+            allEntries
+        } else {
+            allEntries.filter {
+                it.label.lowercase().contains(query) || it.pkg.lowercase().contains(query)
+            }
+        }
+        val selected = PerAppConfig.selected(this)
+        list.clearChoices()
+        list.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_list_item_multiple_choice,
+            shown.map { it.label },
+        )
+        shown.forEachIndexed { i, e -> list.setItemChecked(i, e.pkg in selected) }
     }
 
     override fun onDestroy() {
