@@ -46,20 +46,20 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--mut);border-top-color:transparent;border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px}
 @keyframes r{to{transform:rotate(360deg)}}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
-@media (max-width: 480px){
-  .kv{grid-template-columns:88px 1fr;gap:7px 10px;font-size:13px}
+@media (max-width: 720px){
+  .kv{grid-template-columns:76px 1fr;gap:8px 12px;font-size:14px}
   .kv dt{color:var(--mut);font-weight:500}
   .kv dd{margin:0;padding:0;border:0}
   header{gap:8px}
   .pill{font-size:11px;padding:2px 8px}
-  main{padding:12px;gap:12px}
+  main{padding:12px;gap:12px;grid-template-columns:1fr}
   .card{padding:12px}
   .groups{grid-template-columns:1fr}
   .node{font-size:13px;padding:8px 10px}
   button.sm{padding:5px 10px;font-size:12px}
 }
 .kv dt{color:var(--mut)}
-.kv dd{margin:0;font-variant-numeric:tabular-nums;word-break:break-all}
+.kv dd{margin:0;font-variant-numeric:tabular-nums;word-break:normal;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
