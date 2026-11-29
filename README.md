@@ -55,10 +55,41 @@ export CC_COMM='...'      # comm 头（等价 -api-comm）
 凭据也可以由控制台表单写入 `<可执行文件>.json`（权限 600，路径见控制台
 「凭据 / 控制台端口」卡片底部）。
 
-`-api-base` 走默认 API 路径拉节点时**必须**带 `CC_AUTH`/`CC_COMM`（CC 加速器
-账号登入态），否则启动即退出（日志 `api returned no nodes`；这是「不留凭据进
-仓」与「开箱即用」的取舍，非缺陷）。零凭据可用路径：`-node host:port` 固定节点，
-或 `-api-base '' -nodes-file nodes.txt` 本地列表。
+`-api-base` 走默认 API 路径拉节点时会带上 `CC_AUTH`/`CC_COMM`（CC 加速器账号
+登入态）。凭据未填、失效或过期都不会退出：节点拉取失败会自动回退内置节点
+（状态卡片显示「凭据无效：…（已回退内置节点）」）。零凭据可用路径：
+`-node host:port` 固定节点，或 `-api-base '' -nodes-file nodes.txt` 本地列表。
+
+### 如何获取 API 凭据
+
+凭据用于从 CC 服务端拉取节点列表；不填也能用（内置节点兜底）。
+
+1. 登录 CC 官方客户端，打开安装目录下的 `CCGame.log`。
+2. 日志里能拿到两样东西（有多条时取**最后一条**）：
+   - `refresh_token`：36 位 UUID，在
+     `https://desktop.ccspeed.cn/api/auth/oauth/token?...refresh_token=<UUID>` 这一行；
+   - `comm`：形如 `"comm":"<base64>"` 的较长 base64 串。
+3. `refresh_token` **不能直接当 Authorization 填**，要先换成 `access_token`：
+   把日志里那行完整的 `oauth/token?...` URL 原样请求一次，返回 JSON 里的
+   `access_token` 才是要填的值。
+
+   ```bash
+   # Linux / macOS / Git Bash
+   url=$(grep -o 'https://desktop\.ccspeed\.cn/api/auth/oauth/token?[^]]*' CCGame.log | tail -1)
+   curl -s "$url" | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])'  # Authorization
+   grep -o '"comm":"[A-Za-z0-9+/=]\{40,\}"' CCGame.log | tail -1                             # comm
+   ```
+
+   ```powershell
+   # Windows PowerShell
+   $url = (Select-String -Path CCGame.log -Pattern 'https://desktop\.ccspeed\.cn/api/auth/oauth/token\?[^\]]*' -AllMatches).Matches[-1].Value
+   (Invoke-RestMethod $url).access_token   # Authorization
+   ```
+
+4. 打开控制台（默认 `http://127.0.0.1:28981/`）→「凭据 / 控制台端口」→
+   `access_token` 填 **Authorization**、base64 串填 **comm** → 保存 → 重启 ccspeed。
+
+凭据失效会自动回退内置节点，不影响使用；按上面步骤重新换一次即可。
 
 ### 全部参数
 
