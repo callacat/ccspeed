@@ -101,6 +101,7 @@ func main() {
 	apiComm := flag.String("api-comm", envOr(os.Getenv("CC_COMM"), defaultAPIComm), "comm header (or CC_COMM)")
 	fbProxy := flag.String("fallback-proxy", envOr(os.Getenv("CC_FALLBACK_PROXY"), ""), "SOCKS5 上游 host:port，被 CC 链路拦截的域名走它（空=关闭）")
 	fbDomains := flag.String("fallback-domains", envOr(os.Getenv("CC_FALLBACK_DOMAINS"), defaultFallbackDomains), "走 fallback 的域名后缀，逗号分隔")
+	upstreamFlag := flag.String("upstream", envOr(os.Getenv("CC_UPSTREAM"), ""), "全流量上游 SOCKS5（[socks5://][user:pass@]host:port；设置后全部 TCP 走上游，UDP 拒绝）")
 	trustedDNSFlag := flag.String("dns", envOr(os.Getenv("CC_DNS"), ""), "可信本地 DNS host:port（如路由器），隧道解析失败时使用")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -123,6 +124,13 @@ func main() {
 	st.socksPass = *socksPass
 	fallbackProxy = *fbProxy
 	fallbackDomains = parseDomains(*fbDomains)
+	if *upstreamFlag != "" {
+		var e error
+		if upstreamProxy, upstreamUser, upstreamPass, e = parseUpstream(*upstreamFlag); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(2)
+		}
+	}
 	trustedDNS = *trustedDNSFlag
 	cfg := loadConfig()
 	if cfg.WebAddr != "" && *webAddr == "127.0.0.1:28981" {
@@ -713,6 +721,12 @@ func handle(c net.Conn) {
 	}
 	if cmd == 3 {
 		handleUDP(c, host, port, st.udp())
+		return
+	}
+	// upstream 模式：全部 TCP 原样交给上游 SOCKS5（域名由上游解析），
+	// 不经 CC 节点/隧道/DNS 逻辑。UDP 在 handleUDP 里统一拒绝。
+	if upstreamProxy != "" {
+		handleViaUpstream(c, host, port)
 		return
 	}
 	if matchFallbackDomain(host) {

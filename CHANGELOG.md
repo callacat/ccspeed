@@ -10,6 +10,11 @@
 ## [Unreleased]
 
 ### Added
+- **上游 SOCKS5 模式**（`-upstream` / `CC_UPSTREAM`）：配置后不走 CC 节点与私有协议，
+  全部 TCP 原样交给上游 SOCKS5（域名 ATYP=domain 由上游解析），支持
+  `[socks5://][user:pass@]host:port` 与 RFC 1929 用户名口令认证；UDP ASSOCIATE 回
+  `0x07`。用于把 ccspeed 全平台客户端接到 `ourplay-gw` 等自建网关
+  （`fallback.go` 的 `dialSocks5` 泛化为 `dialSocks5Auth` + `handleViaProxy`）。
 - 检查更新（CMP-477）：`GET /api/update` 服务端拉 GitHub Release API
   （`/releases/latest`，带 `User-Agent`，3s 超时、失败静默、成功结果缓存
   6 小时、限流保护，失败不缓存以便下次重试），`tag_name` 去掉 `v` 后按 `x.y.z` 数字逐段比较，跳转 `html_url`；

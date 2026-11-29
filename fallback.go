@@ -20,7 +20,30 @@ var (
 	fallbackProxy   string
 	fallbackDomains []string
 	trustedDNS      string
+	// upstreamProxy 非空时全部 TCP 流量都走上游 SOCKS5（ourplay-gw 等），
+	// 不碰 CC 节点与私有协议。UDP 无上游通道，直接拒绝。
+	upstreamProxy string
+	upstreamUser  string
+	upstreamPass  string
 )
+
+// parseUpstream 解析 host:port / socks5://[user:pass@]host:port。
+func parseUpstream(s string) (proxy, user, pass string, err error) {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(s, "socks5h://"), "socks5://"))
+	if i := strings.LastIndex(s, "@"); i >= 0 {
+		cred := s[:i]
+		s = s[i+1:]
+		if j := strings.Index(cred, ":"); j >= 0 {
+			user, pass = cred[:j], cred[j+1:]
+		} else {
+			user = cred
+		}
+	}
+	if host, _, e := net.SplitHostPort(s); e != nil || host == "" {
+		return "", "", "", fmt.Errorf("bad upstream %q: need [socks5://][user:pass@]host:port", s)
+	}
+	return s, user, pass, nil
+}
 
 func parseDomains(s string) []string {
 	var out []string
@@ -48,21 +71,49 @@ func matchFallbackDomain(host string) bool {
 
 // dialSocks5 经上游 SOCKS5 代理连接 target；域名交给上游解析，避开本地污染 DNS。
 func dialSocks5(proxy, host string, port int) (net.Conn, error) {
+	return dialSocks5Auth(proxy, "", "", host, port)
+}
+
+// dialSocks5Auth 同上，支持 RFC 1929 用户名口令认证（user 空 = no-auth）。
+func dialSocks5Auth(proxy, user, pass, host string, port int) (net.Conn, error) {
 	c, err := net.DialTimeout("tcp", proxy, 5*time.Second)
 	if err != nil {
 		return nil, err
 	}
 	c.SetDeadline(time.Now().Add(8 * time.Second))
 	fail := func(e error) (net.Conn, error) { c.Close(); return nil, e }
-	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
+	greet := []byte{5, 1, 0}
+	if user != "" {
+		greet = []byte{5, 1, 2}
+	}
+	if _, err := c.Write(greet); err != nil {
 		return fail(err)
 	}
 	var hdr [2]byte
 	if _, err := io.ReadFull(c, hdr[:]); err != nil {
 		return fail(err)
 	}
-	if hdr[0] != 5 || hdr[1] != 0 {
+	if hdr[0] != 5 || hdr[1] == 0xff {
 		return fail(fmt.Errorf("socks5 upstream method %d", hdr[1]))
+	}
+	if hdr[1] == 2 {
+		if user == "" {
+			return fail(fmt.Errorf("socks5 upstream requires auth"))
+		}
+		req := []byte{1, byte(len(user))}
+		req = append(req, user...)
+		req = append(req, byte(len(pass)))
+		req = append(req, pass...)
+		if _, err := c.Write(req); err != nil {
+			return fail(err)
+		}
+		var ar [2]byte
+		if _, err := io.ReadFull(c, ar[:]); err != nil {
+			return fail(err)
+		}
+		if ar[1] != 0 {
+			return fail(fmt.Errorf("socks5 upstream auth failed"))
+		}
 	}
 	req := []byte{5, 1, 0}
 	if ip := net.ParseIP(host); ip != nil && ip.To4() != nil {
@@ -107,17 +158,26 @@ func dialSocks5(proxy, host string, port int) (net.Conn, error) {
 }
 
 func handleViaFallback(c net.Conn, host string, port int) {
-	up, err := dialSocks5(fallbackProxy, host, port)
+	handleViaProxy(c, fallbackProxy, "fallback", "", "", host, port)
+}
+
+// handleViaUpstream 全部流量走上游 SOCKS5（upstream 模式）。
+func handleViaUpstream(c net.Conn, host string, port int) {
+	handleViaProxy(c, upstreamProxy, "upstream", upstreamUser, upstreamPass, host, port)
+}
+
+func handleViaProxy(c net.Conn, proxy, label, user, pass, host string, port int) {
+	up, err := dialSocks5Auth(proxy, user, pass, host, port)
 	if err != nil {
 		socksReply(c, 0x04)
-		log.Printf("fallback %s:%d: %v", host, port, err)
+		log.Printf("%s %s:%d: %v", label, host, port, err)
 		return
 	}
 	defer up.Close()
 	if err := socksReply(c, 0x00); err != nil {
 		return
 	}
-	log.Printf("relay %s:%d via fallback %s", host, port, fallbackProxy)
+	log.Printf("relay %s:%d via %s %s", host, port, label, proxy)
 	done := make(chan struct{}, 2)
 	go func() { io.Copy(up, c); done <- struct{}{} }()
 	go func() { io.Copy(c, up); done <- struct{}{} }()

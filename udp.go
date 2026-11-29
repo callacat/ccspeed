@@ -260,6 +260,11 @@ func skipDNSName(msg []byte, off int) (int, error) {
 func handleUDP(c net.Conn, host string, port int, udpNode string) {
 	_ = host
 	_ = port
+	// upstream 模式无 UDP 通道（ourplay-gw 只转 TCP）。
+	if upstreamProxy != "" {
+		socksReply(c, 0x07) // Command not supported
+		return
+	}
 	// 每个关联一个本地 UDP 端口和一个到节点的 UDP 套接字。
 	cudp, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
 	if err != nil {

@@ -110,8 +110,24 @@ export CC_COMM='...'      # comm 头（等价 -api-comm）
 # -fallback-proxy / -fallback-domains：私有部署用，通用用户无需关心，不传即关闭
 -fallback-proxy  被链路拦截的域名改走此 SOCKS5 上游  host:port；空=关闭（或 CC_FALLBACK_PROXY）
 -fallback-domains 走 fallback 的域名后缀          逗号分隔（或 CC_FALLBACK_DOMAINS）
+# -upstream：不走 CC 节点/私有协议，全部 TCP 原样交给上游 SOCKS5（如 ourplay-gw）
+-upstream     全流量上游 SOCKS5        [socks5://][user:pass@]host:port（或 CC_UPSTREAM）；UDP 回 0x07 拒绝
 -quiet        隐藏日志                默认 true（Web 控制台始终可见）
 ```
+
+### 上游 SOCKS5 模式（对接 ourplay-gw 等）
+
+`-upstream` 设置后本程序不再碰 CC 节点与私有协议，只做一个带鉴权的
+SOCKS5 转发层：域名直接交给上游解析（ATYP=domain，绕开本地 DNS 污染），
+UDP ASSOCIATE 统一回 `0x07 Command not supported`（上游只转 TCP）。
+
+```bash
+./ccspeed -upstream 'socks5://ourplay:***@100.64.0.9:18001' -listen 127.0.0.1:1081
+# 上游多地区 = 多实例/多端口，客户端换端口即换地区
+```
+
+上游由 `ourplay-gw` 提供（CT110 常驻 systemd `ourplay-gw-{hk,jp,tw,us}`，
+端口 18001-18004，认证在 `/etc/ourplay/gw.env`）。
 
 ## 4. Web 控制台
 
