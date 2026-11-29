@@ -98,7 +98,8 @@ func fetchLatest() (string, string) {
 	return latest, strings.TrimSpace(rel.HTMLURL)
 }
 
-// checkUpdate 带 6h 缓存（成功与失败都缓存，避免失败时每刷都重试）。
+// checkUpdate 只缓存成功结果（6h）；失败不缓存，冷启动核心/外网未就绪时下一次调用能真正重拉。
+// 持锁拉取：并发请求不会同时打 GitHub（3s 超时上限，可接受）。
 func checkUpdate() updateInfo {
 	updateCache.mu.Lock()
 	defer updateCache.mu.Unlock()
@@ -110,9 +111,9 @@ func checkUpdate() updateInfo {
 		res.Latest = latest
 		res.URL = url
 		res.HasUpdate = cmpVersion(latest, version) > 0
+		updateCache.at = time.Now()
+		updateCache.val = res
 	}
-	updateCache.at = time.Now()
-	updateCache.val = res
 	return res
 }
 
