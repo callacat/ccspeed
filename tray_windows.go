@@ -135,10 +135,12 @@ var (
 
 // startTrayIfGUI 只在没有控制台的进程里起托盘（gui 版）；控制台版直接返回。
 func startTrayIfGUI() {
-	if h, _, _ := procGetConsoleWindow.Call(); h != 0 {
-		log.Printf("tray: console attached, tray disabled")
+	h, _, _ := procGetConsoleWindow.Call()
+	if h != 0 {
+		log.Printf("tray: console attached (hwnd=%#x), tray disabled", h)
 		return
 	}
+	log.Printf("tray: no console, starting tray")
 	go runTray()
 }
 
@@ -169,6 +171,7 @@ func runTray() {
 	if r, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(mustUTF16("TaskbarCreated")))); r != 0 {
 		taskbarCreatedMsg = uint32(r)
 	}
+	log.Printf("tray: window created hwnd=%#x", hwnd)
 	if err := addTrayIcon(hwnd); err != nil {
 		log.Printf("tray: Shell_NotifyIcon add failed: %v", err)
 	} else {

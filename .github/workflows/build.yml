@@ -219,10 +219,12 @@ jobs:
           $st = Wait-Status 'http://127.0.0.1:28982/api/status'
           Write-Host "status: listen=$($st.listen) nodes=$($st.nodes_source)"
           if (-not (Port-Listening 11081)) { throw '11081 未监听' }
-          $hwnd = Wait-TrayWindow 11081
-          Write-Host "tray hwnd: $hwnd"
+          # 先把托盘相关日志打出来，失败时日志里能直接看到原因
+          Start-Sleep -Seconds 2
           $logs = (Invoke-RestMethod -Uri 'http://127.0.0.1:28982/api/logs').lines
           $logs | Where-Object { $_ -match 'tray:' } | ForEach-Object { Write-Host "log: $_" }
+          $hwnd = Wait-TrayWindow 11081
+          Write-Host "tray hwnd: $hwnd"
           if (-not ($logs | Where-Object { $_ -match 'tray: (icon added|Shell_NotifyIcon)' })) {
             throw '日志里没有托盘注册结果（tray: ...）'
           }
