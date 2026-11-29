@@ -21,7 +21,7 @@ object CcspeedRuntime {
     private const val TAG = "ccspeed-runtime"
 
     const val LISTEN = "127.0.0.1:1081"
-    const val WEB = "0.0.0.0:28981"
+    const val WEB = "127.0.0.1:28981" // 无鉴权控制台只绑回环；0.0.0.0 会让同网段任意设备可改凭据
     const val WEB_URL = "http://$WEB/"
 
     @Volatile
