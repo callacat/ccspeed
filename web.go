@@ -304,6 +304,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			"web_addr":       webAddrVal,
 			"socks_user_set": st.socksUser != "",
 			"upstream_set":   upstreamProxy != "",
+			"upstream":       cfg.Upstream,
 			"from_file":      cfg.APIAuth != "",
 			"config_path":    configPath(),
 		})

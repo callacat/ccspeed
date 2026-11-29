@@ -19,6 +19,8 @@
   `-listen/-web`，写文件即生效，不必改 Kotlin）、`POST /api/config` 可写、
   `GET /api/config` 返回 `upstream_set`；upstream 模式跳过节点测速
   （`pickFastest` 短路，启动不再等 12 个 CC 节点逐个超时）。
+- 控制台「凭据 / 控制台端口」卡片加上游 SOCKS5 输入框（回显 + 保存到
+  `ccspeed.json` 的 `upstream`），手机/桌面都在网页里直接配置，不必改命令行。
 - 检查更新（CMP-477）：`GET /api/update` 服务端拉 GitHub Release API
   （`/releases/latest`，带 `User-Agent`，3s 超时、失败静默、成功结果缓存
   6 小时、限流保护，失败不缓存以便下次重试），`tag_name` 去掉 `v` 后按 `x.y.z` 数字逐段比较，跳转 `html_url`；

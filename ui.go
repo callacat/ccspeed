@@ -106,6 +106,9 @@ pre#logs{background:var(--logbg);border:1px solid var(--line);border-radius:8px;
     <label>节点订阅 URL（可选，重启生效）</label>
     <input id="f-nodesurl" placeholder="https://example.com/nodes.json —— 支持 [&quot;ip:port&quot;] 或 [{addr,name}]">
     <div class="hint">订阅成功则完全替代内置节点与 API 拉取；失败自动回退，不影响使用</div>
+    <label>上游 SOCKS5（可选，重启生效）</label>
+    <input id="f-upstream" placeholder="socks5://user:pass@host:port —— 填了全部 TCP 走上游，UDP 不可用">
+    <div class="hint">用于对接 ourplay-gw 等自建网关；留空 = CC 节点模式。清空并重启即恢复</div>
     <label>控制台端口（重启生效）</label>
     <input id="f-web" placeholder="127.0.0.1:28981">
     <div class="row" style="margin-top:12px">
@@ -279,6 +282,7 @@ async function refreshConfig(){
     $('cred-state').textContent=(c.api_auth_set?'API 凭据已设置':'API 凭据未设置 — 首次使用请在下方填写')+(c.from_file?'（来源：配置文件）':'（来源：flag/env）')+' · 路径 '+c.config_path;
     $('f-web').value=c.web_addr||'127.0.0.1:28981';
     if(c.nodes_url!==undefined)$('f-nodesurl').value=c.nodes_url||'';
+    if(c.upstream!==undefined)$('f-upstream').value=c.upstream||'';
   }catch(e){}
 }
 async function saveCfg(){
@@ -288,7 +292,8 @@ async function saveCfg(){
     socks_user:$('f-suser').value.trim(),
     socks_pass:$('f-spass').value,
     web_addr:$('f-web').value.trim(),
-    nodes_url:$('f-nodesurl').value.trim()
+    nodes_url:$('f-nodesurl').value.trim(),
+    upstream:$('f-upstream').value.trim()
   };
   try{
     const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
