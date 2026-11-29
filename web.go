@@ -182,6 +182,8 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"since":         st.chosenTime.UTC().Format(time.RFC3339),
 		"socks_auth":    st.socksUser != "",
 		"udp_node":      st.udpNode,
+		"cred_state":    credStateVal,
+		"cred_error":    credErrorVal,
 		"core_version":  version,
 	})
 }
@@ -313,6 +315,9 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 
 var apiAuthVal, apiCommVal, apiBaseVal, webAddrVal string
 
+// 凭据状态：none=未填 / ok=API 拉取成功 / invalid=凭据无效已回退内置节点
+var credStateVal, credErrorVal string
+
 func currentCreds() (string, string) { return apiAuthVal, apiCommVal }
 
 // ---------- 启动 ----------
@@ -327,9 +332,9 @@ func startWeb(addr string) {
 		log.Printf("web console disabled: -web %q 端口 %s 超出合法范围 0-65535", addr, port)
 		return
 	}
-	if host == "127.0.0.1" {
-		host = "0.0.0.0"
-	}
+	// 不再把 127.0.0.1 改写成 0.0.0.0：控制台无鉴权（socks_auth 默认关），
+	// 绑全网卡等于同网段任何人可改 API 凭据/切节点/看日志。
+	// App 侧 addDisallowedApplication 之后走独立网络栈，回环访问不受 VPN 影响。
 	listenAddr := net.JoinHostPort(host, port)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

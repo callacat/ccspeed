@@ -113,10 +113,13 @@ func main() {
 	}
 	var nodes []string
 	var err error
+	credState := "none" // none=未填凭据 / ok=拉取成功 / invalid=凭据无效已回退
+	credError := ""
 	if *apiBase != "" && *node == "" && *nodesFile == "" {
 		// 无凭据时直接用内置节点，避免无谓的 API 重试
 		if *apiAuth == "" || *apiComm == "" {
 			log.Printf("no api credentials provided, using %d builtin fallback nodes", len(fallbackNodes))
+			credState = "none"
 			nodes = fallbackNodes
 		} else {
 			group := *apiGroup
@@ -156,20 +159,26 @@ func main() {
 			} else {
 				nodes, err = fetchAPINodes(*apiBase, *apiAuth, *apiComm, *apiGame, group)
 				if err != nil {
-					log.Fatal(err)
+					// 不能 Fatal：用户填了凭据但凭据失效/上游故障时，仍要用内置节点保证可用
+					lastErr = err
+					log.Printf("fixed group fetch failed: %v", err)
 				}
 				groupsUsed = 1
 			}
 			if len(nodes) == 0 {
-				// 用户提供了凭据但仍拉不到节点，报错退出
-				msg := "api returned no nodes"
+				// 用户提供了凭据但拉不到节点（凭据失效 / 上游 401 / 网络故障）：
+				// 回退内置节点，标记凭据无效——否则 App 直接不可用。
+				credState = "invalid"
+				credError = "api returned no nodes"
 				if lastErr != nil {
-					msg = lastErr.Error()
+					credError = lastErr.Error()
 				}
-				fmt.Fprintln(os.Stderr, "ccspeed: "+msg)
-				os.Exit(1)
+				log.Printf("credential problem: %s; falling back to %d builtin nodes", credError, len(fallbackNodes))
+				nodes = fallbackNodes
+			} else {
+				credState = "ok"
+				log.Printf("nodes loaded from API=%d groups=%d", len(nodes), groupsUsed)
 			}
-			log.Printf("nodes loaded from API=%d groups=%d", len(nodes), groupsUsed)
 		}
 	} else {
 		nodes, err = loadNodes(*node, *nodesFile)
@@ -193,6 +202,8 @@ func main() {
 	if uNode == "" {
 		uNode = udpNodes[mrand.IntN(len(udpNodes))]
 	}
+	credStateVal = credState
+	credErrorVal = credError
 	st.mu.Lock()
 	st.nodes = nodes
 	st.active = use
