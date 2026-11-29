@@ -9,6 +9,15 @@
 
 ## [Unreleased]
 
+### Added
+- 控制台节点行「测速」按钮 + `GET /api/latency?addr=` 单点测速（只探测不改选中态，
+  复用 `probeLatency`；缺参 400、非节点列表地址 404）。
+- 控制台浅色主题：header ☀/🌙 切换，`localStorage['theme']` 持久化，未选过跟随
+  `prefers-color-scheme`；首屏 `<head>` 前置脚本应用避免闪白。
+
+### Fixed
+- 展开一个节点分组不再把同排其他分组拉成等高（`.groups` 加 `align-items:start`）。
+
 ## [1.0.16] - 2026-11-29
 
 ### Added
