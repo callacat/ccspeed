@@ -107,6 +107,7 @@ export CC_COMM='...'      # comm 头（等价 -api-comm）
 -udp-node     UDP 网关               空 = 内置随机
 -nodes-file   本地节点文件路径        -api-base '' 时使用
 -dns          可信本地 DNS           host:port；隧道解析失败时兜底（或 CC_DNS）
+# -fallback-proxy / -fallback-domains：私有部署用，通用用户无需关心，不传即关闭
 -fallback-proxy  被链路拦截的域名改走此 SOCKS5 上游  host:port；空=关闭（或 CC_FALLBACK_PROXY）
 -fallback-domains 走 fallback 的域名后缀          逗号分隔（或 CC_FALLBACK_DOMAINS）
 -quiet        隐藏日志                默认 true（Web 控制台始终可见）
