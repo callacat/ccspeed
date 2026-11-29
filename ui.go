@@ -159,7 +159,11 @@ async function refreshUpdate(){
     const u=await jget('/api/update');
     const pill=$('pill-ver');
     const cur='v'+String(u.current||'').replace(/^v/i,'');
-    if(!u.has_update||!u.latest){pill.textContent=cur;pill.title='已是最新版本';return}
+    if(!u.has_update||!u.latest){
+      pill.textContent=cur;
+      pill.title=u.latest?'已是最新版本':'未能获取最新版本（不影响使用）';
+      return;
+    }
     const latest='v'+String(u.latest).replace(/^v/i,'');
     pill.textContent='';
     pill.append(cur+' → ');
