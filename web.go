@@ -254,6 +254,34 @@ func apiSelect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "node": req.Addr, "latency_ms": d.Milliseconds()})
 }
 
+// apiLatency 单节点测速：只探测不改选中状态。
+func apiLatency(w http.ResponseWriter, r *http.Request) {
+	addr := r.URL.Query().Get("addr")
+	if addr == "" {
+		http.Error(w, "addr required", http.StatusBadRequest)
+		return
+	}
+	st.mu.RLock()
+	found := false
+	for _, n := range st.nodes {
+		if n == addr {
+			found = true
+			break
+		}
+	}
+	st.mu.RUnlock()
+	if !found {
+		http.Error(w, "node not in list", http.StatusNotFound)
+		return
+	}
+	d, err := probeLatency(addr, st.tunnelID(), nil)
+	if err != nil {
+		writeJSON(w, map[string]any{"ok": false, "addr": addr, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "addr": addr, "latency_ms": d.Milliseconds()})
+}
+
 func apiLogs(w http.ResponseWriter, r *http.Request) {
 	n := 200
 	writeJSON(w, map[string]any{"lines": ringBuf.tail(n)})
@@ -360,6 +388,7 @@ func startWeb(addr string) {
 	mux.HandleFunc("/api/status", apiStatus)
 	mux.HandleFunc("/api/nodes", apiNodes)
 	mux.HandleFunc("/api/select", apiSelect)
+	mux.HandleFunc("/api/latency", apiLatency)
 	mux.HandleFunc("/api/logs", apiLogs)
 	mux.HandleFunc("/api/config", apiConfig)
 	ln, err := net.Listen("tcp", listenAddr)

@@ -8,21 +8,22 @@ const uiHTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ccspeed 控制台</title>
 <style>
-:root{--bg:#12141a;--card:#1a1d26;--line:#2a2f3d;--fg:#e6e9f0;--mut:#8b93a7;--acc:#4f8cff;--ok:#3fbf6f;--warn:#e6a23c}
+:root{--bg:#12141a;--card:#1a1d26;--line:#2a2f3d;--fg:#e6e9f0;--mut:#8b93a7;--acc:#4f8cff;--ok:#3fbf6f;--warn:#e6a23c;--pill:#222233;--sub:#151824;--input:#11141b;--logbg:#0d0f14;--logfg:#b9c2d4;--okbd:#26543a;--warnbd:#5b4526}
+:root[data-theme="light"]{--bg:#f4f6fa;--card:#ffffff;--line:#d8dee9;--fg:#1b2230;--mut:#5a6478;--acc:#2563eb;--ok:#12805c;--warn:#a16207;--pill:#eef1f7;--sub:#eef1f7;--input:#ffffff;--logbg:#f7f8fb;--logfg:#3a4254;--okbd:#9fd8bf;--warnbd:#e6cf9a}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
 header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 header h1{font-size:16px;margin:0;font-weight:600}
-.pill{padding:3px 10px;border-radius:999px;background:#223;font-size:12px;color:var(--mut);border:1px solid var(--line)}
-.pill.ok{color:var(--ok);border-color:#26543a}
-.pill.warn{color:var(--warn);border-color:#5b4526}
+.pill{padding:3px 10px;border-radius:999px;background:var(--pill);font-size:12px;color:var(--mut);border:1px solid var(--line)}
+.pill.ok{color:var(--ok);border-color:var(--okbd)}
+.pill.warn{color:var(--warn);border-color:var(--warnbd)}
 #node{color:var(--acc)}
 main{padding:20px;max-width:1100px;margin:0 auto;display:grid;gap:16px;grid-template-columns:1fr 1fr}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .card h2{margin:0 0 10px;font-size:13px;color:var(--mut);font-weight:600;letter-spacing:.05em}
 .card.wide{grid-column:1/-1}
 label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
-input{width:100%;background:#11141b;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:7px 9px;font:inherit}
+input{width:100%;background:var(--input);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:7px 9px;font:inherit}
 input:focus{outline:none;border-color:var(--acc)}
 button{background:var(--acc);border:0;color:#fff;border-radius:6px;padding:7px 14px;font:inherit;cursor:pointer}
 button.ghost{background:transparent;border:1px solid var(--line);color:var(--fg)}
@@ -30,9 +31,9 @@ button.sm{padding:3px 9px;font-size:12px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .grow{flex:1}
 .hint{font-size:12px;color:var(--mut);margin-top:8px}
-.groups{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.groups{display:grid;align-items:start;gap:12px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 .group{border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.group>summary{padding:8px 10px;background:#151824;cursor:pointer;font-weight:600;font-size:13px;list-style:none}
+.group>summary{padding:8px 10px;background:var(--sub);cursor:pointer;font-weight:600;font-size:13px;list-style:none}
 .group>summary::-webkit-details-marker{display:none}
 .node{display:flex;align-items:center;gap:8px;padding:7px 10px;border-top:1px solid var(--line);font-size:12px}
 .node .n{min-width:0;flex:1;line-height:1.35}
@@ -40,8 +41,8 @@ button.sm{padding:3px 9px;font-size:12px}
 .node .n .ad{color:var(--mut);font-size:11px;overflow-wrap:anywhere}
 .node.cur .n{color:var(--acc)}
 .node .ms{color:var(--mut);font-variant-numeric:tabular-nums;min-width:56px;text-align:right}
-pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;padding:10px;height:220px;overflow:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#b9c2d4;white-space:pre-wrap;word-break:break-all;margin:0}
-.toast{position:fixed;right:16px;bottom:16px;background:#1a1d26;border:1px solid var(--acc);color:var(--fg);padding:10px 14px;border-radius:8px;box-shadow:0 6px 24px #0008;display:none;max-width:380px}
+pre#logs{background:var(--logbg);border:1px solid var(--line);border-radius:8px;padding:10px;height:220px;overflow:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--logfg);white-space:pre-wrap;word-break:break-all;margin:0}
+.toast{position:fixed;right:16px;bottom:16px;background:var(--card);border:1px solid var(--acc);color:var(--fg);padding:10px 14px;border-radius:8px;box-shadow:0 6px 24px #0008;display:none;max-width:380px}
 .toast.show{display:block}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--mut);border-top-color:transparent;border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px}
 @keyframes r{to{transform:rotate(360deg)}}
@@ -61,6 +62,7 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
 .kv dt{color:var(--mut)}
 .kv dd{margin:0;font-variant-numeric:tabular-nums;word-break:normal;overflow-wrap:anywhere}
 </style>
+<script>try{var _t=localStorage.getItem('theme');if(_t!=='light'&&_t!=='dark')_t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=_t}catch(e){document.documentElement.dataset.theme='dark'}</script>
 </head>
 <body>
 <header>
@@ -68,6 +70,7 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
   <span class="pill" id="pill-listen">listen …</span>
   <span class="pill" id="pill-auth">SOCKS5 无鉴权</span>
   <span class="pill" id="pill-rot">固定节点</span>
+  <button class="ghost sm" id="btn-theme" title="切换深浅色" style="margin-left:auto">☀</button>
 </header>
 
 <main>
@@ -128,6 +131,9 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
 const $=id=>document.getElementById(id);
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),3200)}
 async function jget(p){const r=await fetch(p);if(!r.ok)throw new Error(p+' -> '+r.status);return r.json()}
+function themeIcon(){const b=$('btn-theme');if(b)b.textContent=document.documentElement.dataset.theme==='light'?'🌙':'☀'}
+$('btn-theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}themeIcon()};
+themeIcon();
 async function refreshStatus(){
   try{
     const s=await jget('/api/status');
@@ -148,6 +154,7 @@ async function refreshStatus(){
   }catch(e){$('pill-listen').textContent='离线';$('pill-listen').className='pill warn'}
 }
 let nodesSig='';
+const latCache={};
 async function refreshNodes(force){
   try{
     const list=await jget('/api/nodes');
@@ -178,6 +185,15 @@ async function refreshNodes(force){
         const ad=document.createElement('div');ad.className='ad';ad.textContent=nd.addr;
         n.append(nm,ad);
         row.append(n);
+        const ms=document.createElement('span');ms.className='ms';
+        const lc=latCache[nd.addr];
+        ms.textContent=lc?(lc.ok?lc.ms+' ms':'超时'):'—';
+        if(lc&&!lc.ok)ms.style.color='var(--warn)';
+        row.appendChild(ms);
+        const pb=document.createElement('button');
+        pb.className='ghost sm';pb.textContent='测速';
+        pb.onclick=()=>probeNode(nd.addr,pb,ms);
+        row.appendChild(pb);
         const b=document.createElement('button');
         b.className='sm';b.textContent='选用';
         b.onclick=()=>selectNode(nd.addr,b);
@@ -195,9 +211,19 @@ async function selectNode(addr,btn){
     const r=await fetch('/api/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addr})});
     const d=await r.json();
     if(!r.ok)throw new Error(d.error||r.status);
-    window.cur=addr;toast('已切到 '+addr+'（'+(d.latency_ms||'?')+' ms）；老连接不受影响');
+    window.cur=addr;if(d.latency_ms)latCache[addr]={ok:true,ms:d.latency_ms};toast('已切到 '+addr+'（'+(d.latency_ms||'?')+' ms）；老连接不受影响');
     refreshStatus();refreshNodes(true);
   }catch(e){toast('切换失败：'+e.message)}
+  finally{btn.disabled=false;btn.textContent=old}
+}
+async function probeNode(addr,btn,el){
+  btn.disabled=true;const old=btn.textContent;btn.textContent='测速中';
+  el.textContent='';el.innerHTML='<span class="spin"></span>';el.style.color='';
+  try{
+    const d=await jget('/api/latency?addr='+encodeURIComponent(addr));
+    if(d.ok){latCache[addr]={ok:true,ms:d.latency_ms};el.textContent=d.latency_ms+' ms';el.style.color='var(--ok)'}
+    else{latCache[addr]={ok:false};el.textContent='超时';el.style.color='var(--warn)'}
+  }catch(e){latCache[addr]={ok:false};el.textContent='失败';el.style.color='var(--warn)'}
   finally{btn.disabled=false;btn.textContent=old}
 }
 async function refast(){
