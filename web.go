@@ -352,6 +352,11 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 
 var apiAuthVal, apiCommVal, apiBaseVal, webAddrVal string
 
+// webURLVal 是控制台实际监听地址（端口取 0 时与 -web 传入值不同）；托盘「打开控制台」用它。
+var webURLVal string
+
+func webURL() string { return webURLVal }
+
 // 凭据状态：none=未填 / ok=API 拉取成功 / invalid=凭据无效已回退内置节点
 var credStateVal, credErrorVal string
 
@@ -397,7 +402,8 @@ func startWeb(addr string) {
 		return
 	}
 	log.Printf("web console http://%s", ln.Addr())
-	openBrowser("http://" + ln.Addr().String())
+	webURLVal = "http://" + ln.Addr().String()
+	openBrowser(webURLVal)
 	if err := (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln); err != nil {
 		log.Printf("web serve: %v", err)
 	}

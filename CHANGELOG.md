@@ -14,6 +14,10 @@
   双击不弹 CMD 窗口，启动后自动打开 Web 控制台；控制台版继续随 Release 提供用于排错。
 - `windows/set-proxy.ps1`：一键设置 / 还原 WinINET 系统代理（`socks=127.0.0.1:1081`），
   给 Chrome/Edge 等跟随系统代理的应用用；`-Off` 按备份还原。
+- Windows GUI 版**系统托盘**（`tray_windows.go`，纯 Win32 / 标准库 `syscall`，零 cgo）：
+  通知区图标 + 右键菜单「打开控制台 / 复制 SOCKS5 地址 / 退出」，左键双击打开控制台；
+  「退出」摘托盘、关 SOCKS5 监听并结束进程（无窗口版唯一的关闭入口）。图标内嵌
+  `assets/ccspeed.ico`；只在不带控制台的进程里启用，控制台版不起托盘。
 
 ### Changed
 - Windows 打开浏览器改用 `rundll32 url.dll,FileProtocolHandler`，不再 `cmd /c start`
