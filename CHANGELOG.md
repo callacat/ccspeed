@@ -9,6 +9,19 @@
 
 ## [Unreleased]
 
+### Added
+- Windows 无控制台版 `ccspeed-windows-amd64-gui.exe`（`-ldflags -H=windowsgui`）：
+  双击不弹 CMD 窗口，启动后自动打开 Web 控制台；控制台版继续随 Release 提供用于排错。
+- `windows/set-proxy.ps1`：一键设置 / 还原 WinINET 系统代理（`socks=127.0.0.1:1081`），
+  给 Chrome/Edge 等跟随系统代理的应用用；`-Off` 按备份还原。
+
+### Changed
+- Windows 打开浏览器改用 `rundll32 url.dll,FileProtocolHandler`，不再 `cmd /c start`
+  闪一下控制台窗口。
+- README 增补「Windows 上 exe 在跑但浏览器没走代理」的根因与决策树
+  （SOCKS5 ≠ 系统代理；Chrome 启动参数 / set-proxy.ps1 / TUN 三档路径），
+  并说明 Firefox、Telegram 等需在应用内单独配 SOCKS5。
+
 ## [1.0.16] - 2026-11-29
 
 ### Added

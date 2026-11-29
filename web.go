@@ -408,6 +408,11 @@ func openBrowser(url string) {
 	var args []string
 	switch runtime.GOOS {
 	case "windows":
+		// -H=windowsgui 版里 cmd /c start 会闪一个控制台窗口；rundll32 直接调 URL 处理器不闪。
+		if p, err := exec.LookPath("rundll32"); err == nil {
+			go exec.Command(p, "url.dll,FileProtocolHandler", url).Start()
+			return
+		}
 		name, args = "cmd", []string{"/c", "start", "", url}
 	case "darwin":
 		name, args = "open", []string{url}
