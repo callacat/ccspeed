@@ -139,6 +139,10 @@ ccspeed 只在**本机开一个 SOCKS5 端口**（默认 `127.0.0.1:1081`），�
 > 注意：`-socks-user/-socks-pass` 开启鉴权后，Chrome 的命令行写法要变成
 > `socks5://user:pass@127.0.0.1:1081`；`set-proxy.ps1` 只写 socks= 地址，不支持
 > 鉴权（WinINET 的 socks= 键没有口令字段），开鉴权时请用启动参数或 TUN 方案。
+>
+> `set-proxy.ps1` 请在**已打开的 PowerShell 窗口**里执行，脚本会打印备份路径与结果；
+> 双击或右键「使用 PowerShell 运行」时窗口跑完即关，看不到输出（`-Off` 同理），
+> 想看结果可在命令后加 `; Read-Host 按回车关闭`。
 
 ### 5b. Windows 无控制台版（`ccspeed-windows-amd64-gui.exe`）
 

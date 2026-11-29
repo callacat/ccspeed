@@ -9,15 +9,27 @@
 
 ## [Unreleased]
 
+## [1.0.18] - 2026-11-29
+
+### Added
+- Windows GUI 版**系统托盘**（`tray_windows.go`，纯 Win32 / 标准库 `syscall`，零 cgo）：
+  通知区图标 + 右键菜单「打开控制台 / 复制 SOCKS5 地址 / 退出」，左键双击打开控制台；
+  「退出」摘托盘、关 SOCKS5 监听并结束进程（无窗口版唯一的关闭入口）。图标内嵌
+  `assets/ccspeed.ico`；只在不带控制台的进程里启用，控制台版不起托盘。
+
+### Changed
+- CI 新增 `windows-smoke` job（windows-latest）：起 gui 版 → 跨进程找到托盘窗口 →
+  发 `WM_COMMAND` 走「复制 SOCKS5 / 退出」→ 断言进程退出与端口释放；
+  console 版断言不起托盘。`release` 依赖该 job。
+- README 5b 补托盘菜单说明与「GUI 版怎么关」的入口。
+
+## [1.0.17] - 2026-11-29
+
 ### Added
 - Windows 无控制台版 `ccspeed-windows-amd64-gui.exe`（`-ldflags -H=windowsgui`）：
   双击不弹 CMD 窗口，启动后自动打开 Web 控制台；控制台版继续随 Release 提供用于排错。
 - `windows/set-proxy.ps1`：一键设置 / 还原 WinINET 系统代理（`socks=127.0.0.1:1081`），
   给 Chrome/Edge 等跟随系统代理的应用用；`-Off` 按备份还原。
-- Windows GUI 版**系统托盘**（`tray_windows.go`，纯 Win32 / 标准库 `syscall`，零 cgo）：
-  通知区图标 + 右键菜单「打开控制台 / 复制 SOCKS5 地址 / 退出」，左键双击打开控制台；
-  「退出」摘托盘、关 SOCKS5 监听并结束进程（无窗口版唯一的关闭入口）。图标内嵌
-  `assets/ccspeed.ico`；只在不带控制台的进程里启用，控制台版不起托盘。
 - `-fallback-proxy` / `CC_FALLBACK_PROXY` 与 `-fallback-domains`：CC 链路对
   `www.google.com`、`www.youtube.com` 等域名做 SNI/Host 拦截（解析到真实 IP 也被重置），
   这些域名可改走本地 SOCKS5 上游；未配置时行为不变。
@@ -206,6 +218,8 @@
 - 首个发布：Go 单包零第三方依赖的 SOCKS5 客户端 + 内嵌 Web 控制台
   （节点 API 拉取与测速、SOCKS5 用户名口令、日志、三平台交叉编译）。
 
+[v1.0.18]: https://github.com/callacat/ccspeed/compare/v1.0.17...v1.0.18
+[v1.0.17]: https://github.com/callacat/ccspeed/compare/v1.0.16...v1.0.17
 [v1.0.16]: https://github.com/callacat/ccspeed/compare/v1.0.15...v1.0.16
 [v1.0.15]: https://github.com/callacat/ccspeed/compare/v1.0.14...v1.0.15
 [v1.0.14]: https://github.com/callacat/ccspeed/compare/v1.0.13...v1.0.14
