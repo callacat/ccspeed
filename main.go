@@ -88,6 +88,9 @@ func main() {
 	quiet := flag.Bool("quiet", true, "hide logs (set -quiet=false to show)")
 	apiAuth := flag.String("api-auth", envOr(os.Getenv("CC_AUTH"), defaultAPIAuth), "Authorization header (or CC_AUTH)")
 	apiComm := flag.String("api-comm", envOr(os.Getenv("CC_COMM"), defaultAPIComm), "comm header (or CC_COMM)")
+	fbProxy := flag.String("fallback-proxy", envOr(os.Getenv("CC_FALLBACK_PROXY"), ""), "SOCKS5 上游 host:port，被 CC 链路拦截的域名走它（空=关闭）")
+	fbDomains := flag.String("fallback-domains", envOr(os.Getenv("CC_FALLBACK_DOMAINS"), defaultFallbackDomains), "走 fallback 的域名后缀，逗号分隔")
+	trustedDNSFlag := flag.String("dns", envOr(os.Getenv("CC_DNS"), ""), "可信本地 DNS host:port（如路由器），隧道解析失败时使用")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 
@@ -107,6 +110,9 @@ func main() {
 	st.id = *id
 	st.socksUser = *socksUser
 	st.socksPass = *socksPass
+	fallbackProxy = *fbProxy
+	fallbackDomains = parseDomains(*fbDomains)
+	trustedDNS = *trustedDNSFlag
 	cfg := loadConfig()
 	if cfg.WebAddr != "" && *webAddr == "127.0.0.1:28981" {
 		// 未显式给 -web 时允许配置文件覆盖默认端口。
@@ -234,7 +240,7 @@ func main() {
 	st.latency = chosenDelay
 	st.udpNode = uNode
 	st.mu.Unlock()
-	log.Printf("listen=%s id=%s rotate=%v udp-node=%s", *listen, *id, *rotate, uNode)
+	log.Printf("listen=%s id=%s rotate=%v udp-node=%s fallback=%q", *listen, *id, *rotate, uNode, *fbProxy)
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
@@ -645,7 +651,10 @@ func printBanner(node string, delay time.Duration, listen string, rotate bool) {
 			fmt.Printf("latency : %s\n", delay.Round(time.Millisecond))
 		}
 	}
-	fmt.Printf("dns     : 1.1.1.1:53, 223.5.5.5:53, 8.8.8.8:53\n")
+	fmt.Printf("dns     : tunnel via node -> %s -> public\n", envOr(trustedDNS, "system"))
+	if fallbackProxy != "" {
+		fmt.Printf("fallback: %s (%d domains)\n", fallbackProxy, len(fallbackDomains))
+	}
 	if ip, err := resolveIPv4("example.com"); err == nil {
 		fmt.Printf("probe   : example.com -> %s\n", ip)
 	}
@@ -692,12 +701,33 @@ func handle(c net.Conn) {
 		handleUDP(c, host, port, st.udp())
 		return
 	}
-	ip, err := resolveIPv4(host)
-	if err != nil {
-		socksReply(c, 0x04)
-		log.Printf("resolve %s: %v", host, err)
+	if matchFallbackDomain(host) {
+		handleViaFallback(c, host, port)
 		return
 	}
+	// 本地 DNS 可能被污染（CMP-467），优先经节点隧道解析；失败再用可信本地 DNS，
+	// 最后才退回公共/系统解析（可能是污染答案，作兜底）。
+	ips, err := resolveIPv4ViaTunnel(host)
+	src := "tunnel"
+	if err != nil {
+		log.Printf("resolve %s via tunnel: %v", host, err)
+		ip, e := resolveViaTrusted(host)
+		if e != nil {
+			ip, e = resolveIPv4(host)
+			src = "local"
+		} else {
+			src = "lan"
+			dnsCachePut(host, []net.IP{ip}, 60)
+		}
+		if e != nil {
+			socksReply(c, 0x04)
+			log.Printf("resolve %s: %v", host, e)
+			return
+		}
+		ips = []net.IP{ip}
+	}
+	ip := ips[0]
+	log.Printf("resolve %s -> %s (%s)", host, ip, src)
 	up, node, err := dialNode(st.activeSet())
 	if err != nil {
 		socksReply(c, 0x01)
@@ -859,6 +889,26 @@ func socksReply(c net.Conn, code byte) error {
 	return err
 }
 
+// resolveViaTrusted 用部署指定的可信本地 DNS（-dns，如路由器/内网 AdGuard）解析。
+// 隧道 DNS 因节点抖动失败时用它兜底：本地链路、答案干净，比公共 DNS 快且不污染。
+func resolveViaTrusted(host string) (net.IP, error) {
+	if trustedDNS == "" {
+		return nil, fmt.Errorf("no -dns configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ips, err := makeResolver("udp", trustedDNS).LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ip := range ips {
+		if v4 := usableIPv4(ip.IP); v4 != nil {
+			return v4, nil
+		}
+	}
+	return nil, fmt.Errorf("no usable IPv4")
+}
+
 // 系统 DNS 可能被 CC 的 198.18.0.2 污染，且 utun 路由会瞬时不可达。
 // 依次尝试公共 DNS（TCP/UDP），拒绝 198.18/15 假地址。
 func makeResolver(network, addr string) *net.Resolver {
@@ -871,12 +921,14 @@ func makeResolver(network, addr string) *net.Resolver {
 	}
 }
 
+// 顺序按国内可达性排：1.1.1.1/8.8.8.8 的 TCP 53 在国内被 reset，
+// 每次先试它们只会白等超时（CMP-467）。隧道解析优先，这里是兜底。
 var publicResolvers = []*net.Resolver{
-	makeResolver("tcp", "1.1.1.1:53"),
 	makeResolver("tcp", "223.5.5.5:53"),
+	makeResolver("udp", "223.5.5.5:53"),
+	makeResolver("tcp", "1.1.1.1:53"),
 	makeResolver("tcp", "8.8.8.8:53"),
 	makeResolver("udp", "1.1.1.1:53"),
-	makeResolver("udp", "223.5.5.5:53"),
 }
 
 func usableIPv4(ip net.IP) net.IP {

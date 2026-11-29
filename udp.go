@@ -1,11 +1,14 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"log"
 	"net"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,11 +44,14 @@ func dnsOverTCP(ip net.IP, query []byte) ([]byte, error) {
 }
 
 // dnsTargets：首选请求里的 DNS 服务器；部分节点拒绝到 8.8.8.8:53 的 TCP，
-// 实测 114.114.114.114 在全部节点可达，作统一回退。
+// 实测 114.114.114.114 在全部节点可达作首选，8.8.8.8 作备用（隧道出口在境外，
+// 两者返回的都是未污染结果）。
 func dnsTargets(ip net.IP) []net.IP {
 	out := []net.IP{ip}
-	if !ip.Equal(net.IPv4(114, 114, 114, 114)) {
-		out = append(out, net.IPv4(114, 114, 114, 114))
+	for _, fb := range []net.IP{net.IPv4(114, 114, 114, 114), net.IPv4(8, 8, 8, 8)} {
+		if !ip.Equal(fb) {
+			out = append(out, fb)
+		}
 	}
 	return out
 }
@@ -56,7 +62,7 @@ func dnsExchange(ip net.IP, query []byte) ([]byte, error) {
 		return nil, err
 	}
 	defer up.Close()
-	up.SetDeadline(time.Now().Add(2500 * time.Millisecond))
+	up.SetDeadline(time.Now().Add(1200 * time.Millisecond))
 	if err := sendConnect(up, st.tunnelID(), ip, 53); err != nil {
 		return nil, err
 	}
@@ -83,6 +89,172 @@ func dnsExchange(ip net.IP, query []byte) ([]byte, error) {
 	xorBytes(resp)
 	log.Printf("dns-over-tcp %s via %s (%s) %dB", ip, node, nodeLabel(node), n)
 	return resp, nil
+}
+
+// resolveIPv4ViaTunnel 经节点隧道解析域名，绕开本地被污染的 DNS
+// （CMP-467：CT103 上 223.5.5.5 把 www.google.com 答成 Facebook 的 IP）。
+// 直接构造 A 查询走 dnsOverTCP，返回响应里的全部可用 IPv4。
+// 结果按 TTL 缓存：隧道 DNS 每连接一次太贵，且节点偶发 EOF。
+func resolveIPv4ViaTunnel(host string) ([]net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := usableIPv4(ip); v4 != nil {
+			return []net.IP{v4}, nil
+		}
+		return nil, fmt.Errorf("IPv6/fake IP unsupported")
+	}
+	if ips, ok := dnsCacheGet(host); ok {
+		return ips, nil
+	}
+	query, id, err := buildAQuery(host)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := dnsOverTCP(net.IPv4(114, 114, 114, 114), query)
+	if err != nil {
+		return nil, err
+	}
+	ips, ttl, err := parseARecords(resp, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []net.IP
+	for _, ip := range ips {
+		if v4 := usableIPv4(ip); v4 != nil {
+			out = append(out, v4)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no usable A record")
+	}
+	dnsCachePut(host, out, ttl)
+	return out, nil
+}
+
+type dnsEntry struct {
+	ips []net.IP
+	exp time.Time
+}
+
+var (
+	dnsMu    sync.Mutex
+	dnsCache = map[string]dnsEntry{}
+)
+
+func dnsCacheGet(host string) ([]net.IP, bool) {
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
+	e, ok := dnsCache[host]
+	if !ok || time.Now().After(e.exp) {
+		return nil, false
+	}
+	return e.ips, true
+}
+
+func dnsCachePut(host string, ips []net.IP, ttl uint32) {
+	if ttl < 30 {
+		ttl = 30
+	}
+	if ttl > 300 {
+		ttl = 300
+	}
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
+	if len(dnsCache) > 1024 {
+		dnsCache = map[string]dnsEntry{}
+	}
+	dnsCache[host] = dnsEntry{ips: ips, exp: time.Now().Add(time.Duration(ttl) * time.Second)}
+}
+
+func buildAQuery(host string) ([]byte, uint16, error) {
+	host = strings.TrimSuffix(host, ".")
+	if host == "" || len(host) > 253 {
+		return nil, 0, fmt.Errorf("bad host %q", host)
+	}
+	var idb [2]byte
+	rand.Read(idb[:])
+	id := binary.BigEndian.Uint16(idb[:])
+	q := []byte{idb[0], idb[1], 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return nil, 0, fmt.Errorf("bad label in %q", host)
+		}
+		q = append(q, byte(len(label)))
+		q = append(q, label...)
+	}
+	q = append(q, 0, 0, 1, 0, 1) // root, QTYPE A, QCLASS IN
+	return q, id, nil
+}
+
+// parseARecords 解析响应中的 A 记录（跳过 CNAME 链，只取 A），返回最小 TTL。
+func parseARecords(msg []byte, id uint16) ([]net.IP, uint32, error) {
+	if len(msg) < 12 {
+		return nil, 0, fmt.Errorf("short dns response")
+	}
+	if binary.BigEndian.Uint16(msg) != id {
+		return nil, 0, fmt.Errorf("dns id mismatch")
+	}
+	if rc := msg[3] & 0x0f; rc != 0 {
+		return nil, 0, fmt.Errorf("dns rcode %d", rc)
+	}
+	qd := int(binary.BigEndian.Uint16(msg[4:6]))
+	an := int(binary.BigEndian.Uint16(msg[6:8]))
+	off := 12
+	var err error
+	for i := 0; i < qd; i++ {
+		if off, err = skipDNSName(msg, off); err != nil {
+			return nil, 0, err
+		}
+		off += 4 // QTYPE + QCLASS
+	}
+	var out []net.IP
+	var ttl uint32
+	for i := 0; i < an; i++ {
+		if off, err = skipDNSName(msg, off); err != nil {
+			return nil, 0, err
+		}
+		if off+10 > len(msg) {
+			return nil, 0, fmt.Errorf("truncated rr header")
+		}
+		typ := binary.BigEndian.Uint16(msg[off:])
+		class := binary.BigEndian.Uint16(msg[off+2:])
+		rrTTL := binary.BigEndian.Uint32(msg[off+4:])
+		rdlen := int(binary.BigEndian.Uint16(msg[off+8:]))
+		off += 10
+		if off+rdlen > len(msg) {
+			return nil, 0, fmt.Errorf("truncated rr data")
+		}
+		if typ == 1 && class == 1 && rdlen == 4 {
+			out = append(out, net.IP(append([]byte(nil), msg[off:off+4]...)))
+			if ttl == 0 || rrTTL < ttl {
+				ttl = rrTTL
+			}
+		}
+		off += rdlen
+	}
+	if len(out) == 0 {
+		return nil, 0, fmt.Errorf("no A record")
+	}
+	return out, ttl, nil
+}
+
+func skipDNSName(msg []byte, off int) (int, error) {
+	for off < len(msg) {
+		l := int(msg[off])
+		switch {
+		case l == 0:
+			return off + 1, nil
+		case l&0xc0 == 0xc0:
+			if off+1 >= len(msg) {
+				return 0, fmt.Errorf("bad dns pointer")
+			}
+			return off + 2, nil
+		case l&0xc0 != 0:
+			return 0, fmt.Errorf("bad dns label")
+		default:
+			off += 1 + l
+		}
+	}
+	return 0, fmt.Errorf("truncated dns name")
 }
 
 func handleUDP(c net.Conn, host string, port int, udpNode string) {
