@@ -10,11 +10,20 @@
 ## [Unreleased]
 
 ### Added
+- Windows 无控制台版 `ccspeed-windows-amd64-gui.exe`（`-ldflags -H=windowsgui`）：
+  双击不弹 CMD 窗口，启动后自动打开 Web 控制台；控制台版继续随 Release 提供用于排错。
+- `windows/set-proxy.ps1`：一键设置 / 还原 WinINET 系统代理（`socks=127.0.0.1:1081`），
+  给 Chrome/Edge 等跟随系统代理的应用用；`-Off` 按备份还原。
+
+### Changed
+- Windows 打开浏览器改用 `rundll32 url.dll,FileProtocolHandler`，不再 `cmd /c start`
+  闪一下控制台窗口。
+- README 增补「Windows 上 exe 在跑但浏览器没走代理」的根因与决策树
+  （SOCKS5 ≠ 系统代理；Chrome 启动参数 / set-proxy.ps1 / TUN 三档路径），
+  并说明 Firefox、Telegram 等需在应用内单独配 SOCKS5。
 - `GET /api/latency?addr=`：单点测速接口，只探测不改选中态（复用 `probeLatency`）。
 - 控制台节点行「测速」按钮与延迟显示（`xx ms` / 超时 / 失败，结果自带缓存）。
 - 控制台暗/亮主题切换：CSS 变量拆成两套，选择存 `localStorage`，首屏前置应用防闪白。
-
-### Changed
 - 展开一个节点分组不再把同排其他分组拉成等高（`.groups { align-items:start }`）。
 - CI 新增 `changelog` 门禁：改动行为面源码（Go 核心 / Android）必须同提交更新本文件，
   确属无需记录时在 commit message 加 `[skip-changelog]` 显式豁免。

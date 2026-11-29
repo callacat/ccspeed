@@ -13,6 +13,7 @@ udp.go       # SOCKS5 UDP ASSOCIATE
 secrets.go   # 默认凭据（默认空，勿提交本地值）
 web.go       # 内嵌 Web 控制台 + 6 个 API + 配置文件读写
 ui.go        # 内嵌单页 uiHTML（原生 fetch，零 JS 依赖）
+windows/     # Windows 辅助：set-proxy.ps1 系统代理、sing-box TUN 分应用代理
 go.mod
 ```
 
@@ -28,9 +29,12 @@ go build -o ccspeed .
 
 ```bash
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o ccspeed.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o ccspeed-windows-amd64-gui.exe .
 CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o ccspeed-linux-amd64 .
 CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o ccspeed-linux-arm64 .
 ```
+
+`-H=windowsgui` 把 PE 子系统改成 GUI，双击不弹控制台窗口（区别见 5b 节）。
 
 ## 3. 启动
 
@@ -105,7 +109,48 @@ curl --socks5-hostname user:pass@127.0.0.1:1081 https://example.com/
 
 SOCKS5 UDP ASSOCIATE 与 TCP CONNECT 都支持；UDP 走内置 UDP 网关。
 
-## 5b. Android 薄壳 APK（`android/`）
+### 5a. Windows：exe 在跑，为什么浏览器还是本地 IP
+
+ccspeed 只在**本机开一个 SOCKS5 端口**（默认 `127.0.0.1:1081`），它不会自动接管任何
+程序的流量——「进程在跑」不等于「全局生效」：
+
+- Windows「设置 → 网络和 Internet → 代理 → 手动设置代理」**只支持 HTTP/HTTPS**，
+  不认 SOCKS5；填了 `127.0.0.1:1081` 也没用。
+- 系统代理默认关闭；即使开启，浏览器拿到的也是「无代理」。
+- Telegram 桌面版有**自己的** SOCKS5 设置，配了就通 → 会出现「Telegram 能上、
+  浏览器不行」；Firefox 同理，只认它自己的代理设置
+  （设置 → 网络设置 → 手动代理 → SOCKS5 主机 `127.0.0.1`、端口 `1081`，勾选
+  「使用 SOCKS v5 时代理 DNS」）。
+
+按目标选做法：
+
+| 想让谁走节点 | 做法 |
+|---|---|
+| 只有 Chrome / Edge | 启动参数（最稳，不碰系统设置）：<br>`chrome.exe --proxy-server="socks5://127.0.0.1:1081" --proxy-bypass-list="<-loopback>"`<br>持久化：右键桌面快捷方式 → 属性 → 在「目标」末尾加上述参数 |
+| 所有跟随系统代理的应用（Chrome/Edge/部分国产浏览器） | Release 附带或仓库 `windows/set-proxy.ps1`：`powershell -ExecutionPolicy Bypass -File set-proxy.ps1`，撤销加 `-Off`（会还原执行前的设置） |
+| 名单内进程（游戏 / Discord / Steam 的 TCP） | `windows/` 的 sing-box TUN 方案（`install.ps1`，需管理员 + 虚拟网卡），见 `windows/README.md` |
+
+任何一条配好后，用浏览器打开 <https://ifconfig.me/ip> 验证：显示的是节点出口 IP
+（而不是本地运营商 IP）才算成功。
+
+> 注意：`-socks-user/-socks-pass` 开启鉴权后，Chrome 的命令行写法要变成
+> `socks5://user:pass@127.0.0.1:1081`；`set-proxy.ps1` 只写 socks= 地址，不支持
+> 鉴权（WinINET 的 socks= 键没有口令字段），开鉴权时请用启动参数或 TUN 方案。
+
+### 5b. Windows 无控制台版（`ccspeed-windows-amd64-gui.exe`）
+
+Release 里有两个 Windows 二进制：
+
+| 文件 | 行为 | 用途 |
+|---|---|---|
+| `ccspeed-windows-amd64-gui.exe` | PE 子系统=GUI，双击**不弹 CMD 窗口**，启动后自动在浏览器打开 Web 控制台 | 日常使用 |
+| `ccspeed-windows-amd64.exe` | 带控制台窗口，可看 stdout 日志 | 排错 / 想用 `-quiet=false` 看实时日志 |
+
+GUI 版启动失败时**不显示任何错误**（没有控制台）；先跑控制台版看报错，或直接看
+Web 控制台的日志页。两个版本共享同一份 `<exe>.json` 配置，文件名不同所以各有一份
+——排错后把凭据在 GUI 版控制台里重填一次即可。
+
+## 5c. Android 薄壳 APK（`android/`）
 
 装上即一个「本地 CC 加速器」：APK 只做**启停 + VpnService 流量接管 +
 打开 Web 控制台**，真正的节点客户端是 APK 内嵌的 `ccspeed-linux-arm64`

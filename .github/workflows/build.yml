@@ -64,6 +64,20 @@ jobs:
         run: |
           out=$(gofmt -l .)
           if [ -n "$out" ]; then echo "gofmt issues (non-blocking):"; echo "$out"; fi
+      - name: PowerShell syntax check (windows/*.ps1)
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem windows/*.ps1 | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors) {
+              $bad = 1
+              Write-Host "FAIL $($_.Name)"
+              $errors | ForEach-Object { Write-Host "  line $($_.Extent.StartLineNumber): $($_.Message)" }
+            } else { Write-Host "OK   $($_.Name)" }
+          }
+          if ($bad) { exit 1 }
 
   build:
     needs: vet
@@ -125,7 +139,23 @@ jobs:
           go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "dist/ccspeed-windows-amd64.exe" .
           sha256sum "dist/ccspeed-windows-amd64.exe" | tee "dist/ccspeed-windows-amd64.exe.sha256"
           file "dist/ccspeed-windows-amd64.exe"
+          # 无控制台版：PE 子系统=GUI，双击不弹 CMD；启动后仍自动打开 Web 控制台。
+          go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$VERSION" -o "dist/ccspeed-windows-amd64-gui.exe" .
+          sha256sum "dist/ccspeed-windows-amd64-gui.exe" | tee "dist/ccspeed-windows-amd64-gui.exe.sha256"
+          file "dist/ccspeed-windows-amd64-gui.exe"
+          file "dist/ccspeed-windows-amd64-gui.exe" | grep -q "GUI" || { echo "FATAL: -H=windowsgui 未生效（PE 子系统不是 GUI）"; exit 1; }
           grep -Eq '9f89-3bf6d9de5903|4tGzDojrPnvDAMNWFIAx5R' main.go secrets.go web.go || echo "secrets clean"
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccspeed-windows-amd64
+          path: |
+            dist/ccspeed-windows-amd64.exe
+            dist/ccspeed-windows-amd64-gui.exe
+            dist/ccspeed-windows-amd64*.sha256
+          if-no-files-found: error
+          retention-days: 7
 
   android:
     needs: [vet, build]
@@ -328,6 +358,10 @@ jobs:
             file "dist/$out"
           }
           build windows amd64 ccspeed-windows-amd64.exe
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w -H=windowsgui -X main.version=$VERSION" -o "dist/ccspeed-windows-amd64-gui.exe" .
+          sha256sum "dist/ccspeed-windows-amd64-gui.exe" | tee "dist/ccspeed-windows-amd64-gui.exe.sha256"
+          file "dist/ccspeed-windows-amd64-gui.exe"
           build linux   amd64 ccspeed-linux-amd64
           build linux   arm64 ccspeed-linux-arm64
       - name: Create Release
@@ -342,11 +376,17 @@ jobs:
           echo "- Pure Go stdlib, zero third-party deps; CGO_ENABLED=0 static build" >> /tmp/release_notes.txt
           echo "- Android thin-shell APK (Kotlin + VpnService + embedded ccspeed-linux-arm64 + hev-socks5-tunnel)" >> /tmp/release_notes.txt
           echo "- Binaries unsigned, Windows SmartScreen blocks first run (see README section 6)" >> /tmp/release_notes.txt
+          echo "- Windows: ccspeed-windows-amd64-gui.exe = no console window (double-click friendly, auto-opens web console);" >> /tmp/release_notes.txt
+          echo "  ccspeed-windows-amd64.exe = console build kept for troubleshooting stdout" >> /tmp/release_notes.txt
+          echo "- Windows set-proxy.ps1: one-click WinINET system proxy (socks=127.0.0.1:1081) for Chrome/Edge; -Off restores" >> /tmp/release_notes.txt
           gh release create "$TAG" \
             --title "ccspeed $TAG" \
             --notes-file /tmp/release_notes.txt \
             dist/ccspeed-windows-amd64.exe \
             dist/ccspeed-windows-amd64.exe.sha256 \
+            dist/ccspeed-windows-amd64-gui.exe \
+            dist/ccspeed-windows-amd64-gui.exe.sha256 \
+            windows/set-proxy.ps1 \
             dist/ccspeed-linux-amd64 \
             dist/ccspeed-linux-amd64.sha256 \
             dist/ccspeed-linux-arm64 \

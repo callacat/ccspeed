@@ -8,6 +8,16 @@ TUN 由 [sing-box](https://github.com/SagerNet/sing-box) 建立，进程识别�
 > CMP-456。A 方案（PAC + 各客户端填 SOCKS5）见 CMP-445/CMP-448 的报告与附件；
 > 本目录是**进程级**补充，覆盖 A 方案够不着的 Discord / Steam / 游戏（TCP 部分）。
 
+## 0. 两个脚本，先选对
+
+| 需求 | 用哪个 | 要管理员吗 |
+|---|---|---|
+| 只想让浏览器（Chrome/Edge）走节点 | `set-proxy.ps1`：写 WinINET 系统代理 `socks=127.0.0.1:1081`，`-Off` 还原 | 否 |
+| 让名单进程（游戏/Discord/Steam）走节点 | `install.ps1`：sing-box TUN + 进程规则 | 是 |
+
+`set-proxy.ps1` 只管「跟随系统代理」的应用；Firefox / Telegram 有各自代理设置，
+需要在应用里单独填 SOCKS5 `127.0.0.1:1081`（详见根 README 5a 节）。
+
 ## 1. 为什么是「全量进 TUN + 用户态按进程分流」
 
 Windows 没有「TUN 级进程筛选」。sing-box 在 Windows 上把**全部**流量收进 TUN，
