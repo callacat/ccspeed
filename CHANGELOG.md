@@ -1,0 +1,179 @@
+# Changelog
+
+本项目的重要变更记录于此。格式基于
+[Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
+[SemVer](https://semver.org/lang/zh-CN/)。
+
+变更范围 = 上一个 tag 到本 tag 之间的提交。发版前必须先在本文件写好对应小节并提交，
+再打 tag（流程见 `AGENTS.md`「发版」）。裸版本号不带 `v`，与 tag 名 `v1.0.16` 对应。
+
+## [Unreleased]
+
+## [1.0.16] - 2026-11-29
+
+### Added
+- 通用版：内置 12 个逐个实测过出口 IP 的公开节点，零凭据开箱可用
+  （`secrets.go` 的 `fallbackNodes`、`udp.go` 的 `udpNodes`）。
+- 用户自建订阅：`-nodes-url` 启动参数 / 控制台 `nodes_url` 配置，支持
+  `["ip:port"]` 与 `[{"addr":"ip:port","name":"..."}]` 两种 JSON。
+- `/api/status` 增加 `cred_state`（none/ok/invalid）、`cred_error`、`nodes_source`
+  （builtin/subscription/api），凭据是否有效不再靠猜。
+
+### Changed
+- 节点来源优先级：用户订阅 > API（需凭据）> 内置节点。
+- 内置节点按 name 关键字映射地区名显示。
+
+### Fixed
+- 凭据失效 / 上游返回 401 时回退内置节点并标记 `cred_state=invalid`，
+  不再直接「api returned no nodes」退出。
+- `POST /api/config` 的 `nodes_url` 用指针区分「未传」与「传空=清除订阅」。
+- Web 控制台只绑回环地址，撤销早前「127.0.0.1 改写为 0.0.0.0」的兼容逻辑。
+
+## [1.0.15] - 2026-11-29
+
+### Changed
+- 忽略 AVD 验收截图产物；修正 `android/.gitignore` 被拼行的 `screenshots` 规则。
+
+### Fixed
+- 控制台状态区在手机宽度下改单列，长值不再逐字符断行。
+- 控制台状态区 / 节点信息 / 展开区被轮询刷新自动收起。
+- 系统撤销 VPN 授权（`onRevoke`）后主界面自动回到「未连接」。
+- 控制台只绑回环（补正 1.0.6 / 1.0.8 的 0.0.0.0 绑定）。
+
+## [1.0.14] - 2026-11-29
+
+### Added
+- Android：Material 3 主界面 + 控制台返回栏（CMP-446）。
+- Android：分应用代理白名单，含应用选择页与持久化，走
+  `VpnService.addAllowedApplication`（CMP-447）。
+- Android：ColorOS 后台保活引导 + `onTaskRemoved` 保活，电池白名单引导移到
+  VPN 启动之后（CMP-450）。
+- Windows：分应用代理 B 方案 —— sing-box TUN + 进程级分流，见
+  `windows/README.md`（CMP-456）。
+- CI：调试构建版本号单源（versionName / versionCode / APK 文件名 / 首页同源，
+  CMP-457）；固定 debug keystore + CI 注入递增 `versionCode`（CMP-441）；
+  AVD 核心探针升硬门并增加「经 SOCKS5 从外部服务取真实出口 IP」判据（CMP-442）。
+- `AGENTS.md` 落地分支纪律：卡 done 的定义包含「代码在 main 上」。
+
+### Changed
+- DNS 改走节点 TCP 隧道（节点 UDP 转发不可用），`minSdk` 提到 33。
+- release job 复用 emulator 已验证的同一 APK，避免发布过期 jniLibs。
+- 控制台截图探针移到停止段之前，并加 `--tries=1` 避免 CI 空耗。
+
+### Fixed
+- 移除 `protectSocket` 跨进程 fd IPC 死代码；改为 self 不进 VPN、
+  排除 LAN/CGNAT 路由、停止时同步 teardown。
+- 修复白名单模式与 `addDisallowedApplication` 混用、`IpPrefix` 编译错误。
+- 替换已失效的内置回退节点。
+- 出口门给 75 秒建链窗口，节点不可达时显式 SKIP 而不是假绿。
+
+## [1.0.13] - 2026-11-26
+
+### Fixed
+- Android：新增 `network_security_config`，允许 localhost 明文流量。
+
+## [1.0.12] - 2026-11-25
+
+### Fixed
+- Android：`ConsoleActivity` WebView 错误处理，失败时回退 `10.0.2.2`。
+
+## [1.0.11] - 2026-11-25
+
+### Fixed
+- Android：允许内嵌 WebView 使用明文 HTTP。
+
+## [1.0.10] - 2026-11-25
+
+### Added
+- Android：控制台始终使用内嵌 WebView 打开。
+
+## [1.0.9] - 2026-11-25
+
+### Fixed
+- Android：`MainActivity` 改用 AppCompat 主题。
+
+## [1.0.8] - 2026-11-25
+
+### Added
+- 控制台状态区移动端适配。
+
+### Fixed
+- `udp.go`：UDP 中继补上 XOR 编解码（CMP-427）。
+- Android：用 `VpnService.protect(Socket)` 直接保护 ADB socket（CMP-425）。
+- Android：按钮文案随运行状态同步（CMP-426）。
+- Web 控制台在指定 `127.0.0.1` 时绑定 `0.0.0.0`，供模拟器浏览器访问
+  （该行为已在 1.0.15/1.0.16 回退为只绑回环）。
+
+## [1.0.7] - 2026-11-24
+
+### Fixed
+- Android 14 崩溃：广播接收器显式 `RECEIVER_NOT_EXPORTED`；`versionCode` 递增。
+
+## [1.0.6] - 2026-11-24
+
+### Fixed
+- 按钮切换文案；版本号显示去重 `v` 前缀。
+- Web 绑定 `0.0.0.0` 以便 VPN 内部访问（后于 1.0.15 回退）。
+
+## [1.0.5] - 2026-11-24
+
+### Changed
+- 更新 `android/.../jniLibs` 二进制（带 `-version` 标志，对应 v1.0.4）。
+
+## [1.0.4] - 2026-11-23
+
+### Fixed
+- Android 14 `SecurityException`（`MainActivity.kt:42`）。
+
+## [1.0.3] - 2026-11-23
+
+### Added
+- 无凭据模式：内置 fallback 节点列表。
+- Android：`ProcessBuilder.start` 加 `runCatching`、VPN 冲突检测、
+  崩溃日志展示、内核版本展示。
+
+### Fixed
+- 一批 Kotlin 编译错误（`BuildConfig` 生成、`Nullable` 依赖、`filesDir`、
+  导入与继承关系）。
+- `avd-verify.sh` 的 `head -1` bug、APK 路径容错、端口等待重试与失败诊断。
+- CI workflow 语法与触发条件修复（`github.sha` 截断、特殊字符、gofmt 非阻断）。
+
+## [1.0.2] - 2026-11-22
+
+### Added
+- Android 薄壳 APK：`VpnService` + 内嵌 `ccspeed-linux-<abi>` +
+  hev-socks5-tunnel 转译层。
+- 文档：说明 API 路径必须自带 `CC_AUTH`/`CC_COMM`，以及零凭据可用路径。
+
+### Fixed
+- Android 三个编译错误。
+- CI 账号 artifact 配额打满：APK 改走 Release 附件。
+
+## [1.0.1] - 2026-11-21
+
+### Fixed
+- `-web` 端口超出范围时给出可读提示，兼容 `:port` 与 `host:port` 两种形态。
+
+## [1.0.0] - 2026-11-21
+
+### Added
+- 首个发布：Go 单包零第三方依赖的 SOCKS5 客户端 + 内嵌 Web 控制台
+  （节点 API 拉取与测速、SOCKS5 用户名口令、日志、三平台交叉编译）。
+
+[v1.0.16]: https://github.com/callacat/ccspeed/compare/v1.0.15...v1.0.16
+[v1.0.15]: https://github.com/callacat/ccspeed/compare/v1.0.14...v1.0.15
+[v1.0.14]: https://github.com/callacat/ccspeed/compare/v1.0.13...v1.0.14
+[v1.0.13]: https://github.com/callacat/ccspeed/compare/v1.0.12...v1.0.13
+[v1.0.12]: https://github.com/callacat/ccspeed/compare/v1.0.11...v1.0.12
+[v1.0.11]: https://github.com/callacat/ccspeed/compare/v1.0.10...v1.0.11
+[v1.0.10]: https://github.com/callacat/ccspeed/compare/v1.0.9...v1.0.10
+[v1.0.9]: https://github.com/callacat/ccspeed/compare/v1.0.8...v1.0.9
+[v1.0.8]: https://github.com/callacat/ccspeed/compare/v1.0.7...v1.0.8
+[v1.0.7]: https://github.com/callacat/ccspeed/compare/v1.0.6...v1.0.7
+[v1.0.6]: https://github.com/callacat/ccspeed/compare/v1.0.5...v1.0.6
+[v1.0.5]: https://github.com/callacat/ccspeed/compare/v1.0.4...v1.0.5
+[v1.0.4]: https://github.com/callacat/ccspeed/compare/v1.0.3...v1.0.4
+[v1.0.3]: https://github.com/callacat/ccspeed/compare/v1.0.2...v1.0.3
+[v1.0.2]: https://github.com/callacat/ccspeed/compare/v1.0.1...v1.0.2
+[v1.0.1]: https://github.com/callacat/ccspeed/compare/v1.0.0...v1.0.1
+[v1.0.0]: https://github.com/callacat/ccspeed/releases/tag/v1.0.0
