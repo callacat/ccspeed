@@ -79,6 +79,7 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
       <dt>分组</dt><dd id="node_group">—</dd>
       <dt>延迟</dt><dd id="latency">未测</dd>
       <dt>候选节点</dt><dd id="nodes_count">—</dd>
+      <dt>节点来源</dt><dd id="nodes_source">—</dd>
       <dt>UDP 网关</dt><dd id="udp_node">—</dd>
     </dl>
     <div class="row" style="margin-top:10px">
@@ -98,6 +99,9 @@ pre#logs{background:#0d0f14;border:1px solid var(--line);border-radius:8px;paddi
     <input id="f-suser" autocomplete="off">
     <label>SOCKS5 口令</label>
     <input id="f-spass" type="password" autocomplete="new-password">
+    <label>节点订阅 URL（可选，重启生效）</label>
+    <input id="f-nodesurl" placeholder="https://example.com/nodes.json —— 支持 [&quot;ip:port&quot;] 或 [{addr,name}]">
+    <div class="hint">订阅成功则完全替代内置节点与 API 拉取；失败自动回退，不影响使用</div>
     <label>控制台端口（重启生效）</label>
     <input id="f-web" placeholder="127.0.0.1:28981">
     <div class="row" style="margin-top:12px">
@@ -137,6 +141,9 @@ async function refreshStatus(){
     $('node_group').textContent=s.node_group||'-';
     $('latency').textContent=s.latency_ms?s.latency_ms+' ms':'未测';
     $('nodes_count').textContent=s.nodes;
+    const srcMap={builtin:'内置节点池',subscription:'自定义订阅',api:'CC API（你的凭据）'};
+    $('nodes_source').textContent=srcMap[s.nodes_source]||s.nodes_source||'-';
+    if(s.cred_state==='invalid')$('cred_state_hint')&&($('cred_state_hint').textContent='凭据无效：'+s.cred_error+'（已回退内置节点）');
     $('udp_node').textContent=s.udp_node||'-';
   }catch(e){$('pill-listen').textContent='离线';$('pill-listen').className='pill warn'}
 }
@@ -221,6 +228,7 @@ async function refreshConfig(){
     const c=await jget('/api/config');
     $('cred-state').textContent=(c.api_auth_set?'API 凭据已设置':'API 凭据未设置 — 首次使用请在下方填写')+(c.from_file?'（来源：配置文件）':'（来源：flag/env）')+' · 路径 '+c.config_path;
     $('f-web').value=c.web_addr||'127.0.0.1:28981';
+    if(c.nodes_url!==undefined)$('f-nodesurl').value=c.nodes_url||'';
   }catch(e){}
 }
 async function saveCfg(){
@@ -229,7 +237,8 @@ async function saveCfg(){
     api_comm:$('f-comm').value.trim(),
     socks_user:$('f-suser').value.trim(),
     socks_pass:$('f-spass').value,
-    web_addr:$('f-web').value.trim()
+    web_addr:$('f-web').value.trim(),
+    nodes_url:$('f-nodesurl').value.trim()
   };
   try{
     const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});

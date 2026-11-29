@@ -72,6 +72,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:1081", "SOCKS5 listen address")
 	node := flag.String("node", "", "fixed CC node host:port (empty = random per connection)")
 	nodesFile := flag.String("nodes-file", "", "optional live_nodes.json path (default: embedded tested list)")
+	nodesURLFlag := flag.String("nodes-url", "", "订阅 URL：JSON [\"ip:port\"] 或 [{\"addr\":\"ip:port\",\"name\":\"...\"}]（优先级最高，覆盖 API 与内置）")
 	id := flag.String("id", "", "tunnel client id (default random 9 chars)")
 	rotate := flag.Bool("rotate", false, "pick a random node for every connection (default false: one random node at startup)")
 	udpNode := flag.String("udp-node", "", "UDP gateway host:port (empty = random built-in)")
@@ -113,14 +114,32 @@ func main() {
 	}
 	var nodes []string
 	var err error
+	nodesSource := "builtin" // builtin / subscription / api
+	// 订阅优先级最高：用户自建订阅成功就直接用它，失败静默回退到后面的凭据/内置逻辑
+	nodesURL := *nodesURLFlag
+	if nodesURL == "" {
+		nodesURL = cfg.NodesURL
+	}
+	if nodesURL != "" {
+		if ns, e := fetchNodesURL(nodesURL, 15*time.Second); e == nil && len(ns) > 0 {
+			nodes = ns
+			nodesSource = "subscription"
+			log.Printf("nodes loaded from subscription=%s count=%d", nodesURL, len(ns))
+		} else {
+			log.Printf("subscription fetch failed: %v; falling back", e)
+		}
+	}
 	credState := "none" // none=未填凭据 / ok=拉取成功 / invalid=凭据无效已回退
 	credError := ""
-	if *apiBase != "" && *node == "" && *nodesFile == "" {
+	if len(nodes) > 0 {
+		// 订阅已提供节点，跳过 API/内置
+	} else if *apiBase != "" && *node == "" && *nodesFile == "" {
 		// 无凭据时直接用内置节点，避免无谓的 API 重试
 		if *apiAuth == "" || *apiComm == "" {
 			log.Printf("no api credentials provided, using %d builtin fallback nodes", len(fallbackNodes))
 			credState = "none"
 			nodes = fallbackNodes
+			nodesSource = "builtin"
 		} else {
 			group := *apiGroup
 			groupsUsed := 0
@@ -177,6 +196,7 @@ func main() {
 				nodes = fallbackNodes
 			} else {
 				credState = "ok"
+				nodesSource = "api"
 				log.Printf("nodes loaded from API=%d groups=%d", len(nodes), groupsUsed)
 			}
 		}
@@ -204,6 +224,7 @@ func main() {
 	}
 	credStateVal = credState
 	credErrorVal = credError
+	nodesSourceVal = nodesSource
 	st.mu.Lock()
 	st.nodes = nodes
 	st.active = use
@@ -380,6 +401,70 @@ func uniqueInts(in []int) []int {
 			seen[x] = true
 			out = append(out, x)
 		}
+	}
+	return out
+}
+
+// fetchNodesURL 拉取用户自建订阅。支持两种格式：
+//   ["1.2.3.4:8001", ...]  或  [{"addr":"1.2.3.4:8001","name":"日本东京"}, ...]
+func fetchNodesURL(url string, timeout time.Duration) ([]string, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "ccspeed/"+"sub")
+	cli := &http.Client{Timeout: timeout}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	// 格式 A：字符串数组
+	var arr []string
+	if json.Unmarshal(body, &arr) == nil && len(arr) > 0 {
+		return dedupeNodes(arr), nil
+	}
+	// 格式 B：对象数组（可带 name）
+	var objs []struct {
+		Addr string `json:"addr"`
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(body, &objs) == nil && len(objs) > 0 {
+		out := make([]string, 0, len(objs))
+		for _, o := range objs {
+			if o.Addr == "" {
+				continue
+			}
+			out = append(out, o.Addr)
+			if o.Name != "" {
+				// 订阅里的名字优先于内置名（用户自己的订阅说了算）
+				nodeLabels[o.Addr] = o.Name
+			}
+		}
+		if len(out) > 0 {
+			return dedupeNodes(out), nil
+		}
+	}
+	return nil, fmt.Errorf("订阅内容无法解析（期望 [\"ip:port\"] 或 [{addr,name}]）")
+}
+
+func dedupeNodes(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, n := range in {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, n)
 	}
 	return out
 }

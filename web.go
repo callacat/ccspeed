@@ -76,6 +76,9 @@ type configFile struct {
 	SocksUser string `json:"socks_user,omitempty"`
 	SocksPass string `json:"socks_pass,omitempty"`
 	WebAddr   string `json:"web_addr,omitempty"`
+	// NodesURL 用户自建订阅：JSON（["ip:port"] 或 [{"addr":"ip:port","name":"..."}]）
+	// 优先级最高：订阅成功就完全替代内置/API 节点。
+	NodesURL string `json:"nodes_url,omitempty"`
 }
 
 // configPath 返回配置文件路径。
@@ -184,6 +187,7 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"udp_node":      st.udpNode,
 		"cred_state":    credStateVal,
 		"cred_error":    credErrorVal,
+		"nodes_source":  nodesSourceVal,
 		"core_version":  version,
 	})
 }
@@ -279,6 +283,7 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 			SocksUser string `json:"socks_user"`
 			SocksPass string `json:"socks_pass"`
 			WebAddr   string `json:"web_addr"`
+			NodesURL  string `json:"nodes_url"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -296,6 +301,9 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		cur.SocksUser = in.SocksUser
 		cur.SocksPass = in.SocksPass
+		if in.NodesURL != "" {
+			cur.NodesURL = in.NodesURL
+		}
 		if in.WebAddr != "" {
 			cur.WebAddr = in.WebAddr
 		}
@@ -317,6 +325,9 @@ var apiAuthVal, apiCommVal, apiBaseVal, webAddrVal string
 
 // 凭据状态：none=未填 / ok=API 拉取成功 / invalid=凭据无效已回退内置节点
 var credStateVal, credErrorVal string
+
+// nodesSourceVal 记录本次节点来源：builtin / subscription / api
+var nodesSourceVal = "builtin"
 
 func currentCreds() (string, string) { return apiAuthVal, apiCommVal }
 
