@@ -45,6 +45,8 @@
 - 控制台节点行「测速」按钮与延迟显示（`xx ms` / 超时 / 失败，结果自带缓存）。
 - 控制台暗/亮主题切换：CSS 变量拆成两套，选择存 `localStorage`，首屏前置应用防闪白。
 - 展开一个节点分组不再把同排其他分组拉成等高（`.groups { align-items:start }`）。
+- README 增补「如何获取 API 凭据」：从 `CCGame.log` 取 `refresh_token` / `comm`，
+  先换 `access_token` 再填控制台；并更正「无凭据启动即退出」的旧说明（实际回退内置节点）。
 - CI 新增 `changelog` 门禁：改动行为面源码（Go 核心 / Android）必须同提交更新本文件，
   确属无需记录时在 commit message 加 `[skip-changelog]` 显式豁免。
 
