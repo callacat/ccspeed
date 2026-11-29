@@ -70,6 +70,7 @@ pre#logs{background:var(--logbg);border:1px solid var(--line);border-radius:8px;
   <span class="pill" id="pill-listen">listen …</span>
   <span class="pill" id="pill-auth">SOCKS5 无鉴权</span>
   <span class="pill" id="pill-rot">固定节点</span>
+  <span class="pill" id="pill-ver" title="检查更新中…">v…</span>
   <button class="ghost sm" id="btn-theme" title="切换深浅色" style="margin-left:auto">☀</button>
 </header>
 
@@ -152,6 +153,25 @@ async function refreshStatus(){
     if(s.cred_state==='invalid')$('cred_state_hint')&&($('cred_state_hint').textContent='凭据无效：'+s.cred_error+'（已回退内置节点）');
     $('udp_node').textContent=s.udp_node||'-';
   }catch(e){$('pill-listen').textContent='离线';$('pill-listen').className='pill warn'}
+}
+async function refreshUpdate(){
+  try{
+    const u=await jget('/api/update');
+    const pill=$('pill-ver');
+    const cur='v'+String(u.current||'').replace(/^v/i,'');
+    if(!u.has_update||!u.latest){pill.textContent=cur;pill.title='已是最新版本';return}
+    const latest='v'+String(u.latest).replace(/^v/i,'');
+    pill.textContent='';
+    pill.append(cur+' → ');
+    if(/^https?:\/\//.test(u.url||'')){
+      const a=document.createElement('a');
+      a.href=u.url;a.target='_blank';a.rel='noopener noreferrer';
+      a.textContent=latest;a.style.color='var(--acc)';a.style.textDecoration='none';
+      pill.appendChild(a);pill.title='有新版本 '+latest+'，点击查看';
+    }else{
+      pill.append(latest);pill.title='有新版本 '+latest;
+    }
+  }catch(e){}
 }
 let nodesSig='';
 const latCache={};
@@ -275,10 +295,10 @@ async function saveCfg(){
     toast('已保存');refreshConfig();refreshStatus();
   }catch(e){toast('保存失败：'+e.message)}
 }
-$('btn-refresh').onclick=()=>{refreshStatus();refreshNodes(true);refreshLogs()};
+$('btn-refresh').onclick=()=>{refreshStatus();refreshNodes(true);refreshLogs();refreshUpdate()};
 $('btn-refast').onclick=refast;
 $('btn-save').onclick=saveCfg;
-refreshStatus();refreshNodes(true);refreshConfig();refreshLogs();
+refreshStatus();refreshNodes(true);refreshConfig();refreshLogs();refreshUpdate();
 setInterval(()=>{refreshStatus();refreshLogs()},3000);
 setInterval(()=>refreshNodes(),15000);
 </script>

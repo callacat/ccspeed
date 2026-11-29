@@ -36,9 +36,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusDetail: TextView
     private lateinit var toggleButton: MaterialButton
     private lateinit var crashText: TextView
+    private lateinit var versionText: TextView
 
     private var wantVpn = false
     private var statusJob: Job? = null
+    /** 每次进入前台只查一次更新，避免来回切页反复请求。 */
+    private var updateChecked = false
 
     private val vpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -75,8 +78,8 @@ class MainActivity : AppCompatActivity() {
         statusDetail = findViewById(R.id.statusDetail)
         toggleButton = findViewById(R.id.toggleButton)
         crashText = findViewById(R.id.crashText)
-        findViewById<TextView>(R.id.versionText).text =
-            getString(R.string.main_version, BuildConfig.VERSION_NAME)
+        versionText = findViewById(R.id.versionText)
+        versionText.text = getString(R.string.main_version, currentVersion())
 
         toggleButton.setOnClickListener {
             if (wantVpn || CcspeedRuntime.runningFlow.value) onStopClicked() else onStartClicked()
@@ -102,6 +105,70 @@ class MainActivity : AppCompatActivity() {
             CcspeedRuntime.runningFlow.collect { renderRunning(it) }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (!updateChecked) {
+            updateChecked = true
+            checkUpdate()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        updateChecked = false
+    }
+
+    private fun currentVersion(): String = BuildConfig.VERSION_NAME.trimStart('v')
+
+    /** 走本机核心 /api/update（6h 缓存）；核心未启动或失败时静默保持当前版本号。 */
+    private fun checkUpdate() {
+        lifecycleScope.launch {
+            val info = withContext(Dispatchers.IO) { runCatching { fetchUpdate() }.getOrNull() }
+                ?: return@launch
+            if (info.hasUpdate && info.latest.isNotBlank()) {
+                versionText.text = getString(
+                    R.string.main_version_update,
+                    currentVersion(),
+                    info.latest.trimStart('v'),
+                )
+                versionText.setTextColor(
+                    MaterialColors.getColor(versionText, com.google.android.material.R.attr.colorPrimary),
+                )
+                if (info.url.isNotBlank()) {
+                    versionText.isClickable = true
+                    versionText.setOnClickListener { openExternal(info.url) }
+                }
+            } else {
+                versionText.text = getString(R.string.main_version, currentVersion())
+            }
+        }
+    }
+
+    private fun fetchUpdate(): UpdateInfo? {
+        val conn = (URL("http://127.0.0.1:28981/api/update").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 800
+            readTimeout = 5000
+        }
+        return try {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            UpdateInfo(
+                latest = json.optString("latest"),
+                hasUpdate = json.optBoolean("has_update"),
+                url = json.optString("url"),
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun openExternal(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Log.w(TAG, "open $url failed: $it") }
+    }
+
+    private data class UpdateInfo(val latest: String, val hasUpdate: Boolean, val url: String)
 
     private fun showCrashLogIfAny() {
         try {

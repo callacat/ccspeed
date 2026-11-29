@@ -396,6 +396,7 @@ func startWeb(addr string) {
 	mux.HandleFunc("/api/latency", apiLatency)
 	mux.HandleFunc("/api/logs", apiLogs)
 	mux.HandleFunc("/api/config", apiConfig)
+	mux.HandleFunc("/api/update", apiUpdate)
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		log.Printf("web console disabled: %v", err)
