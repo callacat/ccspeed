@@ -50,6 +50,17 @@
 - Android 主界面**「切换线路」入口**（CMP-489）：右上角按钮弹出 Material 3 BottomSheet，
   复用 `/api/nodes` 列表与 `/api/select` 切换；当前节点带「（当前）」标注，点选后立即刷新
   三格指标，不必再开 Web 控制台。未引入新依赖（ListView + SimpleAdapter）。
+- Android 主界面**地区横选**（CMP-489）：`加速地区` 横向滚动卡片（国旗/地区名/延迟）+ 分页点，
+  分组来自 `/api/nodes` 的 group，点选即切；`POST /api/select` 新增 `{"group":"日本"}` 入参，
+  在该地区内用 `pickFastest` 并发测速选最快节点。当前地区高亮，切换后 5s 内三格指标同步变化；
+  节点列表缓存到 SharedPreferences，冷启动未连接时也能先显示地区卡片。
+- Android **会话时长 + 流量**（CMP-489）：连接后每秒刷新「`00:12:34 · ↑ 1.2 MB ↓ 8.4 MB`」；
+  核心新增 `GET /api/stats`（连接数 / 上下行字节 / 运行时长，TCP 全链路 + UDP 载荷计数），
+  取不到时显示 `—`，断开后归零。
+- Android **状态圆点**（CMP-489）：主界面状态标题前置圆点，绿=已连接 / 黄=连接中 / 灰=未连接。
+- Android **外观切换**（CMP-489）：浅色 / 深色 / 跟随系统三选（`Appearance` 持久化到
+  SharedPreferences，`CcspeedApp` 启动时应用），选中后即时重建 Activity，重启 App 仍生效；
+  控制台 WebView 打开时按该选择同步 `data-theme`，与 Web 控制台主题变量保持一致。
 
 ### Changed
 - Android 内核构建注入版本号（此前恒为 `dev`），`/api/update` 的 `current` 与 APK `versionName`

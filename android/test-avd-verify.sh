@@ -26,7 +26,9 @@ NODEPORT=$(cat "$tmp/node_port")
 cat > "$tmp/bin/adb" <<'STUB'
 #!/usr/bin/env bash
 STATE=${FAKE_STATE:-/tmp/__avd_stopped}
-FIXTURE='<?xml version="1.0"?><hierarchy><node text="启动" bounds="[0,0][100,100]"/><node text="OK" bounds="[0,0][100,100]"/><node text="切换线路" bounds="[0,0][100,100]"/><node text="延迟 ms" bounds="[0,0][100,100]"/><node text="丢包" bounds="[0,0][100,100]"/><node text="出口地区" bounds="[0,0][100,100]"/><node text="共 12 条线路，点选立即生效" bounds="[0,0][100,100]"/></hierarchy>'
+FIXTURE='<?xml version="1.0"?><hierarchy><node text="启动" bounds="[0,0][100,100]"/><node text="OK" bounds="[0,0][100,100]"/><node text="切换线路" bounds="[0,0][100,100]"/><node text="延迟 ms" bounds="[0,0][100,100]"/><node text="丢包" bounds="[0,0][100,100]"/><node text="出口地区" bounds="[0,0][100,100]"/><node text="共 12 条线路，点选立即生效" bounds="[0,0][100,100]"/><node text="加速地区" bounds="[0,0][100,100]"/><node text="日本" resource-id="com.callacat.ccspeed:id/regionName" bounds="[0,0][100,100]"/><node text="韩国" resource-id="com.callacat.ccspeed:id/regionName" bounds="[0,0][100,100]"/><node text="" resource-id="com.callacat.ccspeed:id/statusDot" bounds="[0,0][10,10]"/><node text="00:00:05 · ↑ 79 B   ↓ 506 B" resource-id="com.callacat.ccspeed:id/sessionText" bounds="[0,0][100,100]"/><node text="外观：夜间" resource-id="com.callacat.ccspeed:id/appearanceText" bounds="[0,0][100,100]"/><node text="跟随系统" bounds="[0,0][100,100]"/><node text="白天" bounds="[0,0][100,100]"/><node text="夜间" bounds="[0,0][100,100]"/></hierarchy>'
+# FAKE_NO_APPEARANCE=1：去掉外观入口，模拟外观能力缺失 -> 门禁必须 FAIL
+FIXTURE_NO_APPEARANCE='<?xml version="1.0"?><hierarchy><node text="启动" bounds="[0,0][100,100]"/><node text="OK" bounds="[0,0][100,100]"/><node text="切换线路" bounds="[0,0][100,100]"/><node text="延迟 ms" bounds="[0,0][100,100]"/><node text="丢包" bounds="[0,0][100,100]"/><node text="出口地区" bounds="[0,0][100,100]"/><node text="共 12 条线路，点选立即生效" bounds="[0,0][100,100]"/><node text="加速地区" bounds="[0,0][100,100]"/><node text="日本" resource-id="com.callacat.ccspeed:id/regionName" bounds="[0,0][100,100]"/><node text="韩国" resource-id="com.callacat.ccspeed:id/regionName" bounds="[0,0][100,100]"/><node text="" resource-id="com.callacat.ccspeed:id/statusDot" bounds="[0,0][10,10]"/><node text="00:00:05 · ↑ 79 B   ↓ 506 B" resource-id="com.callacat.ccspeed:id/sessionText" bounds="[0,0][100,100]"/></hierarchy>'
 case "$*" in
   # CMP-489：弹层打开后才有线路列表文案；FAKE_SHEET=0 模拟弹层打不开。
   *"uiautomator dump /sdcard/ui_lines_open.xml"*)
@@ -36,7 +38,13 @@ case "$*" in
           printf '%s' "$FIXTURE" > /tmp/__avd_fixture.xml
       fi
       exit 0 ;;
-  *"uiautomator dump"*) printf '%s' "$FIXTURE" > /tmp/__avd_fixture.xml; exit 0 ;;
+  *"uiautomator dump"*)
+      if [ "${FAKE_NO_APPEARANCE:-0}" = "1" ]; then
+          printf '%s' "$FIXTURE_NO_APPEARANCE" > /tmp/__avd_fixture.xml
+      else
+          printf '%s' "$FIXTURE" > /tmp/__avd_fixture.xml
+      fi
+      exit 0 ;;
   *"pull "*) cp /tmp/__avd_fixture.xml "${@: -1}" 2>/dev/null; exit 0 ;;
   *"logcat -d"*) [ -n "${FAKE_NODE:-}" ] && echo "node    : $FAKE_NODE"; exit 0 ;;
   *"curl -s -m 20"*) echo "${FAKE_TUNNEL_IP:-}"; exit 0 ;;
@@ -109,9 +117,10 @@ run_case "环境无外网 -> SKIP"   0 SKIP  "${CORE[@]}" FAKE_DIRECT_IP= FAKE_T
 run_case "节点不可达 -> SKIP"   0 SKIP  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP= FAKE_NODE='127.0.0.1:1'
 run_case "控制台点不开 -> FAIL"   1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='2.2.2.2' FAKE_CONSOLE=0
 run_case "切换线路弹层打不开 -> FAIL" 1 FAIL "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='2.2.2.2' FAKE_SHEET=0
+run_case "外观入口缺失 -> FAIL"    1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='2.2.2.2' FAKE_NO_APPEARANCE=1
 
 if [ "$fails" -gt 0 ]; then
     echo "SELFTEST FAIL: $fails 项"
     exit 1
 fi
-echo "SELFTEST PASS: 10/10"
+echo "SELFTEST PASS: 11/11"

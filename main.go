@@ -725,6 +725,8 @@ func resolveNodeIP(addr string) string {
 
 func handle(c net.Conn) {
 	defer c.Close()
+	traffic.connOpen()
+	defer traffic.connClose()
 	c.SetDeadline(time.Now().Add(30 * time.Second))
 	if err := socksHandshake(c); err != nil {
 		log.Printf("socks: %v", err)
@@ -792,8 +794,8 @@ func handle(c net.Conn) {
 	up.SetDeadline(time.Time{})
 	log.Printf("relay %s:%d via %s (%s)", ip, port, node, nodeLabel(node))
 	done := make(chan struct{}, 2)
-	go func() { xorCopy(up, c); done <- struct{}{} }()
-	go func() { xorCopy(c, up); done <- struct{}{} }()
+	go func() { xorCopy(countingWriter{up, &traffic.up}, c); done <- struct{}{} }()
+	go func() { xorCopy(countingWriter{c, &traffic.down}, up); done <- struct{}{} }()
 	<-done
 }
 

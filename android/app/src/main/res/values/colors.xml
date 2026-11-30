@@ -4,4 +4,9 @@
     <color name="brand_on_primary">#FFFFFF</color>
     <color name="brand_primary_container">#D3E3FD</color>
     <color name="brand_on_primary_container">#041E49</color>
+    <!-- 状态圆点 / 延迟分档：与 Web 控制台的 ok/warn 语义一致 -->
+    <color name="state_connected">#22C55E</color>
+    <color name="state_connecting">#F59E0B</color>
+    <color name="state_error">#EF4444</color>
+    <color name="state_idle">#9CA3AF</color>
 </resources>

@@ -279,9 +279,25 @@ func apiNodes(w http.ResponseWriter, r *http.Request) {
 }
 
 type selectReq struct {
-	Addr string `json:"addr"`
+	Addr  string `json:"addr"`
+	Group string `json:"group"`
 }
 
+// applySelection 落账一次节点选择（/api/select 两种入参共用）。
+func applySelection(addr string, d time.Duration) {
+	st.mu.Lock()
+	st.chosen = addr
+	st.chosenName = nodeLabel(addr)
+	st.chosenTime = time.Now()
+	st.latency = d
+	if !st.rotate {
+		st.active = []string{addr}
+	}
+	st.mu.Unlock()
+}
+
+// apiSelect 切换节点：{"addr":"host:port"} 指定节点；{"group":"日本"} 在该地区内
+// 并发测速选最快（主界面地区横选用，复用 pickFastest 的探测逻辑）。
 func apiSelect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -292,8 +308,28 @@ func apiSelect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if req.Addr == "" && req.Group == "" {
+		http.Error(w, "addr or group required", http.StatusBadRequest)
+		return
+	}
 	if req.Addr == "" {
-		http.Error(w, "addr required", http.StatusBadRequest)
+		st.mu.RLock()
+		var cands []string
+		for _, n := range st.nodes {
+			if regionOf(nodeLabel(n)) == req.Group {
+				cands = append(cands, n)
+			}
+		}
+		id := st.id
+		st.mu.RUnlock()
+		if len(cands) == 0 {
+			http.Error(w, "group not in list", http.StatusNotFound)
+			return
+		}
+		chosen, d := pickFastest(cands, id)
+		applySelection(chosen, d)
+		log.Printf("selected group %s -> %s (%s) latency=%s", req.Group, chosen, nodeLabel(chosen), d.Round(time.Millisecond))
+		writeJSON(w, map[string]any{"ok": true, "node": chosen, "group": req.Group, "latency_ms": d.Milliseconds()})
 		return
 	}
 	st.mu.Lock()
@@ -311,17 +347,21 @@ func apiSelect(w http.ResponseWriter, r *http.Request) {
 	}
 	st.mu.Unlock()
 	d, _ := probeLatency(req.Addr, st.tunnelID(), nil)
-	st.mu.Lock()
-	st.chosen = req.Addr
-	st.chosenName = nodeLabel(req.Addr)
-	st.chosenTime = time.Now()
-	st.latency = d
-	if !st.rotate {
-		st.active = []string{req.Addr}
-	}
-	st.mu.Unlock()
+	applySelection(req.Addr, d)
 	log.Printf("selected node %s (%s) latency=%s", req.Addr, nodeLabel(req.Addr), d.Round(time.Millisecond))
 	writeJSON(w, map[string]any{"ok": true, "node": req.Addr, "latency_ms": d.Milliseconds()})
+}
+
+// apiStats 会话统计：连接数 + 上下行字节 + 核心运行时长（Android 壳的时长/流量行）。
+func apiStats(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{
+		"started_at":   traffic.startedAt.Unix(),
+		"uptime_s":     int64(time.Since(traffic.startedAt).Seconds()),
+		"conns_active": atomic.LoadInt64(&traffic.active),
+		"conns_total":  atomic.LoadInt64(&traffic.total),
+		"bytes_up":     atomic.LoadInt64(&traffic.up),
+		"bytes_down":   atomic.LoadInt64(&traffic.down),
+	})
 }
 
 // apiLatency 单节点测速：只探测不改选中状态。
@@ -470,6 +510,7 @@ func startWeb(addr string) {
 	mux.HandleFunc("/api/status", apiStatus)
 	mux.HandleFunc("/api/nodes", apiNodes)
 	mux.HandleFunc("/api/select", apiSelect)
+	mux.HandleFunc("/api/stats", apiStats)
 	mux.HandleFunc("/api/latency", apiLatency)
 	mux.HandleFunc("/api/logs", apiLogs)
 	mux.HandleFunc("/api/config", apiConfig)

@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
@@ -13,13 +16,18 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.SimpleAdapter
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
@@ -34,6 +42,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
  * 主界面：连接/断开 + 节点状态 + 控制台入口。
@@ -42,19 +51,36 @@ import java.net.URL
 class MainActivity : AppCompatActivity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusDetail: TextView
+    private lateinit var statusDot: View
     private lateinit var metricLatency: TextView
     private lateinit var metricLoss: TextView
     private lateinit var metricRegion: TextView
     private lateinit var toggleButton: MaterialButton
     private lateinit var crashText: TextView
     private lateinit var versionText: TextView
+    private lateinit var regionScroll: HorizontalScrollView
+    private lateinit var regionRow: LinearLayout
+    private lateinit var regionDots: LinearLayout
+    private lateinit var sessionText: TextView
+    private lateinit var appearanceText: TextView
 
     private var wantVpn = false
-    /** 最近一次成功拉到的节点状态；线路弹层用它标注「当前」。 */
+    /** 最近一次成功拉到的节点状态；线路弹层/地区卡片用它标注「当前」。 */
     private var lastStatus: NodeStatus? = null
     /** 最近一次发起连接的时刻（uptimeMillis），用于区分「正在启动」与「被顶掉」。 */
     private var lastStartAt = 0L
     private var statusJob: Job? = null
+    private var sessionJob: Job? = null
+    /** 本次连接是否已拉过节点列表（地区卡片只在连接期间刷新）。 */
+    private var regionsLoaded = false
+
+    /** 地区卡片：group → 视图。 */
+    private class RegionCard(val group: String, val root: View, val latency: TextView)
+    private val regionCards = linkedMapOf<String, RegionCard>()
+    private val dotViews = mutableListOf<View>()
+    /** 最近一次 /api/nodes 结果（缓存到 SharedPreferences，冷启动也能先显示地区）。 */
+    private var nodesCache: List<LineNode> = emptyList()
+
     /** 每次进入前台只查一次更新，避免来回切页反复请求。 */
     private var updateChecked = false
     private var updateJob: Job? = null
@@ -90,12 +116,18 @@ class MainActivity : AppCompatActivity() {
 
         statusTitle = findViewById(R.id.statusTitle)
         statusDetail = findViewById(R.id.statusDetail)
+        statusDot = findViewById(R.id.statusDot)
         metricLatency = findViewById(R.id.metricLatency)
         metricLoss = findViewById(R.id.metricLoss)
         metricRegion = findViewById(R.id.metricRegion)
         toggleButton = findViewById(R.id.toggleButton)
         crashText = findViewById(R.id.crashText)
         versionText = findViewById(R.id.versionText)
+        regionScroll = findViewById(R.id.regionScroll)
+        regionRow = findViewById(R.id.regionRow)
+        regionDots = findViewById(R.id.regionDots)
+        sessionText = findViewById(R.id.sessionText)
+        appearanceText = findViewById(R.id.appearanceText)
         versionText.text = getString(R.string.main_version, currentVersion())
 
         toggleButton.setOnClickListener {
@@ -104,6 +136,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.linesButton).setOnClickListener {
             showLineSheet()
         }
+        appearanceText.setOnClickListener { showAppearanceDialog() }
+        regionScroll.setOnScrollChangeListener { _, _, _, _, _ -> updateScrollHint() }
+
+        // 冷启动（未连接时核心不跑）先用上次缓存的节点列表把地区卡片画出来
+        nodesCache = loadNodesCache()
+        if (nodesCache.isNotEmpty()) buildRegionCards(groupNodes(nodesCache))
+        renderAppearance()
         findViewById<MaterialButton>(R.id.consoleButton).setOnClickListener {
             startActivity(Intent(this, ConsoleActivity::class.java))
         }
@@ -138,6 +177,8 @@ class MainActivity : AppCompatActivity() {
             wantVpn = false
         }
         renderRunning(running)
+        renderAppearance()
+        if (running && !regionsLoaded) refreshRegions()
         if (!updateChecked) {
             updateChecked = true
             checkUpdate()
@@ -259,6 +300,18 @@ class MainActivity : AppCompatActivity() {
                 else com.google.android.material.R.attr.colorOnSurface,
             ),
         )
+        // 状态圆点：绿=已连接 / 黄=连接中 / 灰=未连接
+        statusDot.backgroundTintList =
+            ColorStateList.valueOf(
+                ContextCompat.getColor(
+                    this,
+                    when {
+                        running -> R.color.state_connected
+                        pending -> R.color.state_connecting
+                        else -> R.color.state_idle
+                    },
+                ),
+            )
 
         if (!running) {
             statusDetail.text =
@@ -267,13 +320,21 @@ class MainActivity : AppCompatActivity() {
                     else R.string.main_status_idle_hint,
                 )
             lastStatus = null
+            regionsLoaded = false
             renderMetrics(null)
+            renderRegionCards()
+            sessionJob?.cancel()
+            sessionJob = null
+            // 断开后会话计数归零（核心进程随之退出，这里直接显示零值）
+            sessionText.text = getString(R.string.session_idle)
             statusJob?.cancel()
             statusJob = null
             return
         }
         statusDetail.text = getString(R.string.main_status_connecting)
         startStatusPolling()
+        startSessionTicker()
+        if (!regionsLoaded) refreshRegions()
     }
 
     /** 轮询本机 Web 控制台 /api/status，填充三格指标与当前节点。 */
@@ -285,6 +346,7 @@ class MainActivity : AppCompatActivity() {
                 if (!CcspeedRuntime.runningFlow.value) break
                 lastStatus = info
                 renderMetrics(info)
+                renderRegionCards()
                 statusDetail.text = when {
                     info == null -> getString(R.string.main_status_no_info)
                     info.name.isBlank() -> getString(R.string.main_status_picking)
@@ -314,6 +376,256 @@ class MainActivity : AppCompatActivity() {
         statusJob?.cancel()
         statusJob = null
         startStatusPolling()
+    }
+
+    // ---------------------------------------------------------------- 地区横选
+
+    private fun groupNodes(nodes: List<LineNode>): LinkedHashMap<String, MutableList<LineNode>> {
+        val out = LinkedHashMap<String, MutableList<LineNode>>()
+        for (n in nodes) {
+            val g = n.group.ifBlank { "其他" }
+            out.getOrPut(g) { mutableListOf() }.add(n)
+        }
+        return out
+    }
+
+    private fun buildRegionCards(groups: Map<String, List<LineNode>>) {
+        regionRow.removeAllViews()
+        regionCards.clear()
+        val inflater = LayoutInflater.from(this)
+        for (group in groups.keys) {
+            val v = inflater.inflate(R.layout.item_region, regionRow, false)
+            v.findViewById<TextView>(R.id.regionFlag).text = Regions.flagOf(group)
+            v.findViewById<TextView>(R.id.regionName).text = group
+            val latency = v.findViewById<TextView>(R.id.regionLatency)
+            v.setOnClickListener { onRegionClicked(group) }
+            regionRow.addView(v)
+            regionCards[group] = RegionCard(group, v, latency)
+        }
+        buildRegionDots(groups.size)
+        renderRegionCards()
+    }
+
+    private fun buildRegionDots(count: Int) {
+        regionDots.removeAllViews()
+        dotViews.clear()
+        if (count <= 1) {
+            regionDots.visibility = View.GONE
+            return
+        }
+        regionDots.visibility = View.VISIBLE
+        for (i in 0 until count) {
+            val dot = View(this)
+            dot.layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+            dot.setOnClickListener { regionScroll.smoothScrollTo(i * cardStep(), 0) }
+            regionDots.addView(dot)
+            dotViews.add(dot)
+        }
+        regionScroll.post { updateScrollHint() }
+    }
+
+    private fun cardStep(): Int {
+        val first = regionRow.getChildAt(0) ?: return 0
+        val lp = first.layoutParams as? LinearLayout.LayoutParams ?: return 0
+        return first.width + lp.marginEnd
+    }
+
+    private fun dotBackground(active: Boolean): Drawable {
+        val color = MaterialColors.getColor(
+            regionDots,
+            if (active) com.google.android.material.R.attr.colorPrimary
+            else com.google.android.material.R.attr.colorOutlineVariant,
+        )
+        val circle = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+        return InsetDrawable(circle, dp(6))
+    }
+
+    /** 分页点跟随横向滚动位置高亮（布局完成前 step=0，跳过）。 */
+    private fun updateScrollHint() {
+        if (!::regionScroll.isInitialized || dotViews.isEmpty()) return
+        val step = cardStep()
+        if (step <= 0) return
+        val active = ((regionScroll.scrollX + step / 2) / step).coerceIn(0, dotViews.size - 1)
+        dotViews.forEachIndexed { i, v -> v.background = dotBackground(i == active) }
+    }
+
+    private fun regionCardBackground(v: View, selected: Boolean): Drawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(16).toFloat()
+        setColor(
+            MaterialColors.getColor(
+                v,
+                if (selected) com.google.android.material.R.attr.colorPrimaryContainer
+                else com.google.android.material.R.attr.colorSurfaceVariant,
+            ),
+        )
+        if (selected) {
+            setStroke(dp(2), MaterialColors.getColor(v, com.google.android.material.R.attr.colorPrimary))
+        }
+    }
+
+    /** 选中态高亮当前节点所在地区；延迟只显示当前地区（其他地区未测，显示 —）。 */
+    private fun renderRegionCards() {
+        val selected = lastStatus?.group.orEmpty()
+        for ((group, card) in regionCards) {
+            val isSel = group == selected
+            card.root.background = regionCardBackground(card.root, isSel)
+            card.root.alpha = if (isSel) 1f else 0.72f
+            val ms = if (isSel) lastStatus?.latencyMs ?: 0 else 0
+            if (ms > 0) {
+                card.latency.text = getString(R.string.region_latency_unit, ms)
+                card.latency.setTextColor(
+                    ContextCompat.getColor(
+                        this,
+                        when {
+                            ms <= 80 -> R.color.state_connected
+                            ms <= 180 -> R.color.state_connecting
+                            else -> R.color.state_error
+                        },
+                    ),
+                )
+            } else {
+                card.latency.text = getString(R.string.main_metric_unavailable)
+                card.latency.setTextColor(
+                    MaterialColors.getColor(card.latency, com.google.android.material.R.attr.colorOnSurfaceVariant),
+                )
+            }
+        }
+    }
+
+    private fun onRegionClicked(group: String) {
+        if (group == lastStatus?.group) return
+        if (!CcspeedRuntime.runningFlow.value) {
+            Toast.makeText(this, R.string.region_need_connect, Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { postSelectGroup(group) }.getOrDefault(false) }
+            if (!ok) {
+                Toast.makeText(this@MainActivity, R.string.region_switch_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            Toast.makeText(
+                this@MainActivity,
+                getString(R.string.region_switched, group),
+                Toast.LENGTH_SHORT,
+            ).show()
+            refreshStatusNow()
+        }
+    }
+
+    /** 连接期间拉一次节点列表；成功则更新缓存并重建地区卡片。 */
+    private fun refreshRegions() {
+        lifecycleScope.launch {
+            val nodes = withContext(Dispatchers.IO) { runCatching { fetchNodes() }.getOrNull() }
+            if (nodes.isNullOrEmpty()) return@launch
+            regionsLoaded = true
+            nodesCache = nodes
+            saveNodesCache(nodes)
+            buildRegionCards(groupNodes(nodes))
+        }
+    }
+
+    private fun prefs() = getSharedPreferences(Appearance.PREFS, Context.MODE_PRIVATE)
+
+    private fun saveNodesCache(nodes: List<LineNode>) {
+        val arr = JSONArray()
+        for (n in nodes) {
+            arr.put(JSONObject().put("addr", n.addr).put("name", n.name).put("group", n.group))
+        }
+        prefs().edit().putString(KEY_NODES_CACHE, arr.toString()).apply()
+    }
+
+    private fun loadNodesCache(): List<LineNode> {
+        val raw = prefs().getString(KEY_NODES_CACHE, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                LineNode(o.optString("addr"), o.optString("name"), o.optString("group"))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    // ---------------------------------------------------------------- 会话时长 / 流量
+
+    private data class SessionStats(val uptimeS: Long, val bytesUp: Long, val bytesDown: Long)
+
+    /** 每秒刷新一次：时长取核心 /api/stats 的 uptime_s，流量取上下行字节；取不到显示 —。 */
+    private fun startSessionTicker() {
+        if (sessionJob?.isActive == true) return
+        sessionJob = lifecycleScope.launch {
+            while (isActive) {
+                val stats = withContext(Dispatchers.IO) { runCatching { fetchStats() }.getOrNull() }
+                if (!CcspeedRuntime.runningFlow.value) break
+                sessionText.text = if (stats == null) {
+                    getString(R.string.main_metric_unavailable)
+                } else {
+                    getString(
+                        R.string.session_fmt,
+                        fmtDuration(stats.uptimeS),
+                        fmtBytes(stats.bytesUp),
+                        fmtBytes(stats.bytesDown),
+                    )
+                }
+                delay(1000)
+            }
+        }
+    }
+
+    private fun fetchStats(): SessionStats {
+        val conn = (URL("http://127.0.0.1:28981/api/stats").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 800
+            readTimeout = 1500
+        }
+        return try {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            SessionStats(
+                uptimeS = json.optLong("uptime_s"),
+                bytesUp = json.optLong("bytes_up"),
+                bytesDown = json.optLong("bytes_down"),
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fmtDuration(secs: Long): String =
+        String.format(Locale.US, "%02d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
+
+    private fun fmtBytes(b: Long): String = when {
+        b < 1024 -> "$b B"
+        b < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", b / 1024.0)
+        b < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
+        else -> String.format(Locale.US, "%.2f GB", b / 1073741824.0)
+    }
+
+    // ---------------------------------------------------------------- 外观
+
+    private fun renderAppearance() {
+        appearanceText.text = getString(
+            R.string.appearance_row,
+            getString(Appearance.labelRes(Appearance.mode(this))),
+        )
+    }
+
+    /** 三档切换：setDefaultNightMode 后 AppCompat 自动重建 Activity；选择持久化在 Appearance。 */
+    private fun showAppearanceDialog() {
+        val modes = listOf(Appearance.MODE_SYSTEM, Appearance.MODE_DAY, Appearance.MODE_NIGHT)
+        val labels = modes.map { getString(Appearance.labelRes(it)) }.toTypedArray()
+        val checked = modes.indexOf(Appearance.mode(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.appearance_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                Appearance.setMode(this, modes[which])
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /**
@@ -421,20 +733,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun postSelect(addr: String): Boolean {
+    private fun postSelect(addr: String): Boolean = postSelectBody(JSONObject().put("addr", addr))
+
+    private fun postSelectGroup(group: String): Boolean = postSelectBody(JSONObject().put("group", group))
+
+    private fun postSelectBody(body: JSONObject): Boolean {
         val conn = (URL("http://127.0.0.1:28981/api/select").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 1500
-            // apiSelect 同步做一次端到端测速，留足 8s
+            // 地区切换要在该地区内并发测速，指定节点也做一次端到端测速，留足 8s
             readTimeout = 8000
             setRequestProperty("Content-Type", "application/json")
         }
         return try {
-            conn.outputStream.use { it.write(JSONObject().put("addr", addr).toString().toByteArray()) }
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
             if (conn.responseCode != 200) return false
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(body).optBoolean("ok")
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(text).optBoolean("ok")
         } finally {
             conn.disconnect()
         }
@@ -476,6 +792,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         statusJob?.cancel()
+        sessionJob?.cancel()
         try { unregisterReceiver(vpnStateReceiver) } catch (_: Throwable) {}
     }
 
@@ -545,6 +862,8 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_VPN = 1001
         /** 指标不可用时的占位符（验收口径：断网/取不到必须是 —，不能是假数字）。 */
         private const val DASH = "—"
+        /** 节点列表缓存键（冷启动未连接时仍能先显示地区卡片）。 */
+        private const val KEY_NODES_CACHE = "nodes_cache"
         // 冷启动时核心可能还没起来：重试 10 次 / 2s 间隔，覆盖约 20s 启动窗口
         private const val UPDATE_RETRIES = 10
         private const val UPDATE_RETRY_DELAY_MS = 2000L

@@ -179,7 +179,7 @@ func handleViaProxy(c net.Conn, proxy, label, user, pass, host string, port int)
 	}
 	log.Printf("relay %s:%d via %s %s", host, port, label, proxy)
 	done := make(chan struct{}, 2)
-	go func() { io.Copy(up, c); done <- struct{}{} }()
-	go func() { io.Copy(c, up); done <- struct{}{} }()
+	go func() { io.Copy(countingWriter{up, &traffic.up}, c); done <- struct{}{} }()
+	go func() { io.Copy(countingWriter{c, &traffic.down}, up); done <- struct{}{} }()
 	<-done
 }
