@@ -1,14 +1,16 @@
 package com.callacat.ccspeed
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.Typeface
 import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
@@ -16,6 +18,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -32,17 +35,17 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.Locale
 
 /**
  * 主界面：连接/断开 + 节点状态 + 控制台入口。
@@ -65,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appearanceText: TextView
 
     private var wantVpn = false
+    /** 连接态呼吸脉冲动画（renderRunning 里按 running 启停）。 */
+    private var pulse: ObjectAnimator? = null
     /** 最近一次成功拉到的节点状态；线路弹层/地区卡片用它标注「当前」。 */
     private var lastStatus: NodeStatus? = null
     /** 最近一次发起连接的时刻（uptimeMillis），用于区分「正在启动」与「被顶掉」。 */
@@ -283,6 +288,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderRunning(running: Boolean) {
         renderToggle()
+        // 连接态呼吸脉冲：对齐 ourplay-cli 的 startPulse（按钮 1.0→1.05 往复）
+        if (running) startPulse() else stopPulse()
         // 三态：已连接 / 连接中（点了连接但 VPN 还没起来：等授权、启动中）/ 未连接。
         // 按钮用 wantVpn||running，状态必须用同一口径，否则会出现「按钮写着断开、状态写着未连接」。
         val pending = !running && wantVpn
@@ -337,7 +344,32 @@ class MainActivity : AppCompatActivity() {
         if (!regionsLoaded) refreshRegions()
     }
 
-    /** 轮询本机 Web 控制台 /api/status，填充三格指标与当前节点。 */
+    // ---------------------------------------------------------------- 动效
+
+    /** 连接态按钮呼吸脉冲（对齐 ourplay-cli）：1.0 ↔ 1.05，900ms 往复。 */
+    private fun startPulse() {
+        if (pulse?.isStarted == true) return
+        pulse = ObjectAnimator.ofPropertyValuesHolder(
+            toggleButton,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.05f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.05f),
+        ).apply {
+            duration = 900
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+    }
+
+    private fun stopPulse() {
+        pulse?.cancel()
+        pulse = null
+        toggleButton.scaleX = 1f
+        toggleButton.scaleY = 1f
+    }
+
+    /** 轮询本机 Web 控制台 /api/status，展示当前节点、地区与延迟。 */
     private fun startStatusPolling() {
         if (statusJob?.isActive == true) return
         statusJob = lifecycleScope.launch {
@@ -662,6 +694,13 @@ class MainActivity : AppCompatActivity() {
             ),
         )
         sheet.setContentView(root)
+        // 禁用 BottomSheet 自身的拖拽收起：列表用系统 ListView（不是 NestedScrollingChild），
+        // BottomSheetBehavior 收不到滚动事件，会把任意下滑解释成「收起弹层」，
+        // 用户想往回滚列表时整个弹层被关掉。关闭方式保留：点遮罩 / 返回键 / 选中节点。
+        sheet.setOnShowListener {
+            (sheet.behavior as? com.google.android.material.bottomsheet.BottomSheetBehavior<*>)
+                ?.isDraggable = false
+        }
         sheet.show()
 
         lifecycleScope.launch {

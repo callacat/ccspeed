@@ -9,7 +9,14 @@
 
 ## [Unreleased]
 
+### Added
+- **连接态呼吸动效**：对齐 ourplay-cli 的 `startPulse`，连接后按钮 1.0↔1.05 往复
+  （900ms，AccelerateDecelerate），断开自动归位。
+
 ### Fixed
+- **线路切换弹层下滑误收**：弹层用系统 `ListView`（不是 `NestedScrollingChild`），
+  `BottomSheetBehavior` 收不到滚动事件，把任意下滑都解释成「收起弹层」——用户想把列表
+  往回滚时整个弹层被关掉。修法：`setOnShowListener` 里把 `behavior.isDraggable` 置 false。
 - **VPN 被其他应用顶掉后界面卡死**：`ACTION_VPN_REVOKED` 广播只在 `MainActivity` 前台
   （receiver 已注册）时能收到；其他 VPN 顶掉 ccspeed 或系统回收常发生在后台，广播丢失后
   `wantVpn` 永久为 `true`，界面显示「未连接 + 断开按钮」，点断开又被告知未连接，进退两难。
