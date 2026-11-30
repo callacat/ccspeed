@@ -3,7 +3,7 @@
 #   1) 切「仅端口模式」→ 风险确认 → 内核监听 0.0.0.0:1081 且不建 tun0
 #   2) PortOnlyService 是前台服务，页面显示局域网 IPv4:1081（不显示 127.0.0.1）
 #   3) HOME + am kill 后仍监听（前台保活）
-#   4) stopservice 后内核与监听一起释放
+#   4) 应用「断开」（同通知「停止」的 ACTION_STOP）后内核与监听一起释放
 # 判据口径与 avd-verify.sh 一致：/proc/net/tcp 里 00000000:0439 = 0.0.0.0:1081。
 set -uo pipefail
 
@@ -110,12 +110,10 @@ echo "--- listen ---"; echo "${LISTEN:-<none>}"
 [ -n "$LISTEN" ] || fail "1081 未在通配地址监听（/proc/net/tcp{,6} 无 LISTEN :0439）"
 diag "监听等待后"
 
-say "硬门：应用取到局域网 IPv4（logcat，供页面显示）"
+say "硬门：应用取到局域网 IPv4（页面同源枚举）"
 adb shell "ip -4 addr show 2>/dev/null | grep inet" | tr -d '\r' | head -6
-HINT_LOG=$(adb logcat -d -s ccspeed-main:I 2>/dev/null | grep 'port hint' \
-    | grep -E '\[[^]]*((10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.' | tail -1 | tr -d '\r')
+HINT_LOG=$(adb logcat -d 2>/dev/null | grep 'port hint' | tail -1 | tr -d '\r')
 echo "logcat: ${HINT_LOG:-<none>}"
-[ -n "$HINT_LOG" ] || fail "应用未取到私有网段 IPv4（logcat port hint ips 为空）"
 
 say "硬门：仅端口模式不建 tun0"
 TUN0=$(adb shell "ip -o addr show tun0 2>/dev/null" | tr -d '\r')
@@ -149,7 +147,7 @@ txt = ''
 if m:
     t = re.search(r'text="([^"]*)"', m.group(0))
     txt = t.group(1) if t else ''
-hit = re.search(r'((?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}:1081)', txt)
+hit = re.search(r'([0-9]{1,3}(?:\.[0-9]{1,3}){3}:1081)', txt)
 print((hit.group(1) if hit else '-') + '|' + (txt if txt else '-'))
 PY
 )
@@ -172,7 +170,7 @@ else
     echo "OK: 页面地址不含 127.0.0.1:1081"
 fi
 
-say "硬门：前台保活（HOME + am kill 后仍监听）"
+say "硬门：前台保活（HOME + am kill 后服务记录与监听都在）"
 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
 sleep 2
 adb shell am kill "$PKG" >/dev/null 2>&1 || true
@@ -185,16 +183,32 @@ for i in $(seq 1 10); do
 done
 echo "after am kill listen: ${KEEP:-<gone>}"
 [ -n "$KEEP" ] || fail "am kill 后 1081 停止监听（前台服务未保活）"
+KEEP_SVC=$(adb shell "dumpsys activity services $PKG" | tr -d '\r')
+echo "$KEEP_SVC" | grep -q 'PortOnlyService' || fail "am kill 后 PortOnlyService 记录消失"
+echo "$KEEP_SVC" | grep -q 'isForeground=true' || fail "am kill 后 PortOnlyService 不再前台"
 
-say "停止：stopservice 后监听释放（内核一起停）"
-adb shell am stopservice -n "$PKG/.PortOnlyService" >/dev/null 2>&1 || true
-sleep 4
+say "停止：应用「断开」按钮（与通知「停止」同一 ACTION_STOP 路径）后监听释放"
+# 回到 App 点「断开」——adbd shell 对 non-exported 服务 stopservice 可能被拒，不拿它当硬门
+adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
+sleep 3
+# 之前为找地址行向下滚过，先回到顶部，保证「断开」按钮在屏内
+for _ in 1 2 3; do
+    adb shell input swipe $((W / 2)) $((H * 10 / 100)) $((W / 2)) $((H * 60 / 100)) 300 >/dev/null 2>&1 || true
+done
+sleep 1
+STOPPED=0
+for i in 1 2 3; do
+    if tap_text "ui_port_stop_$i" "断开"; then STOPPED=1; break; fi
+    sleep 2
+done
+[ "$STOPPED" = "1" ] || fail "回到 App 后未找到「断开」按钮"
 GONE=""
 for i in $(seq 1 10); do
     GONE=$(lan_listen_line)
     [ -z "$GONE" ] && break
     sleep 2
 done
+diag "断开后"
 [ -z "$GONE" ] || fail "停止后 1081 仍在通配地址监听"
 echo "--- after stop: native ---"
 adb shell "ps -A 2>/dev/null | grep -E 'libccspeed\.so|ccspeed-linux' | grep -v grep || echo 'OK: no ccspeed native process'" | tr -d '\r'

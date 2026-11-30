@@ -29,6 +29,7 @@ class PortOnlyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             // 与 VPN 服务同款：停止自包含，不依赖 onDestroy 一定被回调
+            Log.i(TAG, "ACTION_STOP: stop foreground + kernel")
             stopForeground(STOP_FOREGROUND_REMOVE)
             CcspeedRuntime.stop()
             isRunning = false
@@ -52,6 +53,7 @@ class PortOnlyService : Service() {
     override fun onDestroy() {
         // ACTION_STOP 已停过内核时不再重复 stop：切到 VPN 模式会紧接着拉起新内核，
         // 迟到的 onDestroy 若再 stop 会把刚起的内核杀掉。
+        Log.i(TAG, "onDestroy isRunning=$isRunning")
         if (isRunning) CcspeedRuntime.stop()
         isRunning = false
         super.onDestroy()
