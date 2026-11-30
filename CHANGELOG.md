@@ -9,6 +9,19 @@
 
 ## [Unreleased]
 
+### Fixed
+- **检查更新在未连 VPN 时永远失败**：`fetchUpdate()` 只拉核心
+  `http://127.0.0.1:28981/api/update`，而核心由 `CcspeedVpnService` 启动——用户没连 VPN
+  时核心根本没跑，10 次重试（20s）全部失败后放弃，界面永远不显示新版本（实测装了 round341
+  和 1.0.19 都看不到 1.0.20）。改为核心不可达时**直连 GitHub Release API**
+  （`HttpURLConnection` + `User-Agent`，4s/8s 超时），并补了 Kotlin 版 `cmpVersion`
+  逐段数字比较。
+
+### Added
+- **点击版本号手动检查更新**：无更新时点版本号触发一次重查（只重试 2 次，约 4s，
+  避免用户干等 20s）；检查中显示「检查中…」，两次都失败显示「检查失败，点击重试」。
+- **版本号字号 12sp → 14sp**，加 `selectableItemBackground` 点击反馈与 8dp 内边距。
+
 ## [1.0.20] - 2026-11-30
 
 ### Changed

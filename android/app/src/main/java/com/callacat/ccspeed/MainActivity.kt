@@ -137,6 +137,8 @@ class MainActivity : AppCompatActivity() {
         sessionText = findViewById(R.id.sessionText)
         appearanceText = findViewById(R.id.appearanceText)
         versionText.text = getString(R.string.main_version, currentVersion())
+        // 无更新时可点击手动再查一次（有更新时 renderUpdate 会把点击改成打开浏览器）
+        versionText.setOnClickListener { forceCheckUpdate() }
 
         toggleButton.setOnClickListener {
             if (wantVpn || CcspeedRuntime.runningFlow.value) onStopClicked() else onStartClicked()
@@ -205,6 +207,23 @@ class MainActivity : AppCompatActivity() {
     private fun currentVersion(): String = BuildConfig.VERSION_NAME.trimStart('v')
 
     /** 走本机核心 /api/update（6h 缓存）；核心未启动时重试数次，全失败则静默保持当前版本号。 */
+    /** 手动触发一次检查（点版本号）：只重试 2 次，避免用户等 20 秒。 */
+    private fun forceCheckUpdate() {
+        if (updateJob?.isActive == true) return
+        versionText.text = getString(R.string.main_version_checking)
+        updateJob = lifecycleScope.launch {
+            repeat(2) { attempt ->
+                val info = withContext(Dispatchers.IO) { runCatching { fetchUpdate() }.getOrNull() }
+                if (info != null) {
+                    renderUpdate(info)
+                    return@launch
+                }
+                if (attempt < 1) delay(1500)
+            }
+            versionText.text = getString(R.string.main_version_check_failed)
+        }
+    }
+
     private fun checkUpdate() {
         updateJob = lifecycleScope.launch {
             repeat(UPDATE_RETRIES) { attempt ->
@@ -234,10 +253,60 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             versionText.text = getString(R.string.main_version, currentVersion())
+            versionText.setTextColor(
+                MaterialColors.getColor(versionText, com.google.android.material.R.attr.colorOnSurfaceVariant),
+            )
+            versionText.isClickable = true
+            versionText.setOnClickListener { forceCheckUpdate() }
         }
     }
 
     private fun fetchUpdate(): UpdateInfo? {
+        // 优先核心（带 6h 缓存，省 GitHub 限流）；核心没起来（未连 VPN 时正常）则直连 GitHub。
+        runCatching { fetchUpdateViaCore() }.getOrNull()?.let { return it }
+        return runCatching { fetchUpdateDirect() }.getOrNull()
+    }
+
+    /** 直连 GitHub Release API：不依赖核心，App 一打开就能查。 */
+    private fun fetchUpdateDirect(): UpdateInfo? {
+        val conn = (URL("https://api.github.com/repos/callacat/ccspeed/releases/latest")
+            .openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "ccspeed-android")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        return try {
+            if (conn.responseCode != 200) return null
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val latest = json.optString("tag_name").trim().trimStart('v', 'V')
+            if (latest.isEmpty()) return null
+            UpdateInfo(
+                latest = latest,
+                hasUpdate = cmpVersion(latest, currentVersion()) > 0,
+                url = json.optString("html_url"),
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 版本号逐段数字比较（10.0.0 > 9.0.0，字符串比会错）。 */
+    private fun cmpVersion(a: String, b: String): Int {
+        fun parts(v: String) = v.trimStart('v', 'V').split('.').map { seg ->
+            seg.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+        }
+        val pa = parts(a)
+        val pb = parts(b)
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x.compareTo(y)
+        }
+        return 0
+    }
+
+    private fun fetchUpdateViaCore(): UpdateInfo? {
         val conn = (URL("http://127.0.0.1:28981/api/update").openConnection() as HttpURLConnection).apply {
             connectTimeout = 800
             readTimeout = 5000

@@ -46,6 +46,8 @@
     <string name="main_apps">分应用</string>
     <string name="main_socks_hint">SOCKS5 127.0.0.1:1081</string>
     <string name="main_version">v%1$s</string>
+    <string name="main_version_checking">检查中…</string>
+    <string name="main_version_check_failed">检查失败，点击重试</string>
     <string name="main_version_update">v%1$s → v%2$s</string>
     <string name="main_crash">上次崩溃：%1$s</string>
     <string name="vpn_revoked">VPN 已断开</string>
