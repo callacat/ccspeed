@@ -134,7 +134,8 @@ UDP ASSOCIATE 统一回 `0x07 Command not supported`（上游只转 TCP）。
 控制台默认只监听 `127.0.0.1`，不对外。API 一览：
 
 ```text
-GET  /api/status   listen/node/latency/候选数/SOCKS5 是否需鉴权
+GET  /api/status   listen/node/latency/loss_pct/候选数/SOCKS5 是否需鉴权
+                   （loss_pct：当前节点 5 次 TCP 握手丢包率，-1=未测/过期/节点已切换）
 GET  /api/nodes    候选节点列表（addr/name/group 分组）
 POST /api/select   {"addr":"host:port"}  切换节点（只影响新连接，老连接不断）
 GET  /api/logs     最近 200 行日志

@@ -41,11 +41,15 @@ type state struct {
 	chosenName string   // 当前节点 label
 	chosenTime time.Time
 	latency    time.Duration
-	rotate     bool
-	id         string
-	udpNode    string
-	socksUser  string
-	socksPass  string
+	// 丢包测量（TCP 握手失败比例）：-1 = 未测/已过期；只对当前 chosen 节点有效。
+	lossPct   int
+	lossNode  string
+	lossTime  time.Time
+	rotate    bool
+	id        string
+	udpNode   string
+	socksUser string
+	socksPass string
 }
 
 func (s *state) activeSet() []string {
@@ -438,7 +442,8 @@ func uniqueInts(in []int) []int {
 }
 
 // fetchNodesURL 拉取用户自建订阅。支持两种格式：
-//   ["1.2.3.4:8001", ...]  或  [{"addr":"1.2.3.4:8001","name":"日本东京"}, ...]
+//
+//	["1.2.3.4:8001", ...]  或  [{"addr":"1.2.3.4:8001","name":"日本东京"}, ...]
 func fetchNodesURL(url string, timeout time.Duration) ([]string, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {

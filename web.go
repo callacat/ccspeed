@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -178,21 +179,87 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 	st.mu.RLock()
 	defer st.mu.RUnlock()
 	writeJSON(w, map[string]any{
-		"listen":        listenAddr(),
-		"node":          st.chosen,
-		"node_name":     st.chosenName,
-		"node_group":    regionOf(st.chosenName),
-		"latency_ms":    st.latency.Milliseconds(),
-		"rotating":      st.rotate,
-		"nodes":         len(st.nodes),
-		"since":         st.chosenTime.UTC().Format(time.RFC3339),
-		"socks_auth":    st.socksUser != "",
-		"udp_node":      st.udpNode,
-		"cred_state":    credStateVal,
-		"cred_error":    credErrorVal,
-		"nodes_source":  nodesSourceVal,
-		"core_version":  version,
+		"listen":       listenAddr(),
+		"node":         st.chosen,
+		"node_name":    st.chosenName,
+		"node_group":   regionOf(st.chosenName),
+		"latency_ms":   st.latency.Milliseconds(),
+		"loss_pct":     st.lossValueLocked(),
+		"rotating":     st.rotate,
+		"nodes":        len(st.nodes),
+		"since":        st.chosenTime.UTC().Format(time.RFC3339),
+		"socks_auth":   st.socksUser != "",
+		"udp_node":     st.udpNode,
+		"cred_state":   credStateVal,
+		"cred_error":   credErrorVal,
+		"nodes_source": nodesSourceVal,
+		"core_version": version,
 	})
+}
+
+// ---------- 丢包测量 ----------
+//
+// 口径：对当前节点做 N 次 TCP 握手（节点入口连通性），失败占比即丢包率。
+// 不做端到端探测——10s 一轮 × 5 次 TLS+HTTP 会持续占用节点带宽。
+// 拿不到（未测 / 超过 lossTTL / 节点已切换）一律返回 -1，前端显示 —，禁止编数据。
+
+const (
+	lossProbes = 5
+	lossTTL    = 30 * time.Second
+	lossPeriod = 10 * time.Second
+)
+
+// measureLoss 并发对 addr 做 n 次 TCP 握手，返回失败次数。2s 超时按丢包计。
+func measureLoss(addr string, n int) int {
+	var lost int32
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+			if err != nil {
+				atomic.AddInt32(&lost, 1)
+				return
+			}
+			c.Close()
+		}()
+	}
+	wg.Wait()
+	return int(atomic.LoadInt32(&lost))
+}
+
+// lossValueLocked 返回可信的丢包率；调用方需持有 st.mu（读锁即可）。
+func (s *state) lossValueLocked() int {
+	if s.lossPct < 0 || s.lossNode == "" || s.lossNode != s.chosen {
+		return -1
+	}
+	// 测量必须晚于本次节点选择，否则是上一节点/上一次选择的旧数据。
+	if s.lossTime.Before(s.chosenTime) || time.Since(s.lossTime) > lossTTL {
+		return -1
+	}
+	return s.lossPct
+}
+
+// lossLoop 周期测量当前节点丢包率；测量期间节点被切走则丢弃结果。
+// upstream 模式节点不承载流量，测它没有意义，保持 -1。
+func lossLoop() {
+	for {
+		st.mu.RLock()
+		node := st.chosen
+		st.mu.RUnlock()
+		if upstreamProxy == "" && node != "" {
+			lost := measureLoss(node, lossProbes)
+			st.mu.Lock()
+			if st.chosen == node {
+				st.lossPct = lost * 100 / lossProbes
+				st.lossNode = node
+				st.lossTime = time.Now()
+			}
+			st.mu.Unlock()
+		}
+		time.Sleep(lossPeriod)
+	}
 }
 
 // listenAddr 由 -listen flag 记录，/api/status 展示。
@@ -310,12 +377,12 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 		})
 	case http.MethodPost:
 		var in struct {
-			APIAuth   string `json:"api_auth"`
-			APIComm   string `json:"api_comm"`
-			APIBase   string `json:"api_base"`
-			SocksUser string `json:"socks_user"`
-			SocksPass string `json:"socks_pass"`
-			WebAddr   string `json:"web_addr"`
+			APIAuth   string  `json:"api_auth"`
+			APIComm   string  `json:"api_comm"`
+			APIBase   string  `json:"api_base"`
+			SocksUser string  `json:"socks_user"`
+			SocksPass string  `json:"socks_pass"`
+			WebAddr   string  `json:"web_addr"`
 			NodesURL  *string `json:"nodes_url"`
 			Upstream  *string `json:"upstream"`
 		}
@@ -414,6 +481,7 @@ func startWeb(addr string) {
 	}
 	log.Printf("web console http://%s", ln.Addr())
 	webURLVal = "http://" + ln.Addr().String()
+	go lossLoop()
 	openBrowser(webURLVal)
 	if err := (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln); err != nil {
 		log.Printf("web serve: %v", err)

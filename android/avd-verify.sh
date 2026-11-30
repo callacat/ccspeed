@@ -308,6 +308,99 @@ else
     fail "控制台未打开（点「控制台」后 ResumedActivity 不是 ConsoleActivity）"
 fi
 
+say "CMP-489 加速面板三格指标"
+adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
+sleep 3
+MAIN_DUMP=/tmp/ui_metrics.xml
+adb shell uiautomator dump /sdcard/ui_metrics.xml >/dev/null 2>&1
+adb pull /sdcard/ui_metrics.xml "$MAIN_DUMP" >/dev/null 2>&1
+for label in "延迟 ms" "丢包" "出口地区"; do
+    if grep -q "text=\"$label\"" "$MAIN_DUMP" 2>/dev/null; then
+        echo "OK: 主界面指标格存在：$label"
+    else
+        fail "主界面缺少指标格：$label"
+    fi
+done
+
+say "CMP-489 切换线路弹层（Material 3 BottomSheet）"
+SHEET_DUMP=/tmp/ui_lines_open.xml
+SHEET_OPEN=0
+if tap_via_uiautomator ui_lines.xml "切换线路"; then
+    for i in 1 2 3; do
+        sleep 2
+        adb shell uiautomator dump /sdcard/ui_lines_open.xml >/dev/null 2>&1
+        adb pull /sdcard/ui_lines_open.xml "$SHEET_DUMP" >/dev/null 2>&1
+        if grep -qE '条线路|暂无可用线路|控制台未就绪' "$SHEET_DUMP" 2>/dev/null; then
+            SHEET_OPEN=1
+            break
+        fi
+    done
+    adb exec-out screencap -p > "$SHOTS/lines-sheet.png"
+    echo "screenshot: $SHOTS/lines-sheet.png ($(stat -c%s "$SHOTS/lines-sheet.png" 2>/dev/null || echo 0) bytes)"
+    if [ "$SHEET_OPEN" = "1" ]; then
+        echo "OK: 切换线路弹层已打开（线路列表/空态文案可见）"
+    else
+        fail "切换线路弹层未打开（未见线路列表或空态文案）"
+    fi
+else
+    fail "主界面「切换线路」按钮未找到"
+fi
+
+say "CMP-489 选线路 -> /api/status.node 变化（功能闭环）"
+adb forward tcp:28981 tcp:28981 >/dev/null 2>&1
+SWITCH_PLAN="$(python3 - <<'PY'
+import json, urllib.request
+def get(p):
+    return json.load(urllib.request.urlopen("http://127.0.0.1:28981" + p, timeout=5))
+try:
+    cur = get("/api/status").get("node") or ""
+    nodes = get("/api/nodes")
+    target = next((n["addr"] for n in nodes if n["addr"] != cur), "")
+    print(cur, target)
+except Exception:
+    print("")
+PY
+)"
+NODE_BEFORE=$(echo "$SWITCH_PLAN" | awk '{print $1}')
+TARGET=$(echo "$SWITCH_PLAN" | awk '{print $2}')
+echo "当前节点: ${NODE_BEFORE:-<empty>} / 目标线路: ${TARGET:-<empty>}"
+if [ -n "$TARGET" ] && [ "$SHEET_OPEN" = "1" ]; then
+    if python3 - "$SHEET_DUMP" "$TARGET" <<'PY'
+import re, subprocess, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+addr = sys.argv[2]
+m = re.search(rf'text="([^"]*{re.escape(addr)}[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    sys.exit(1)
+x = (int(m.group(2)) + int(m.group(4))) // 2
+y = (int(m.group(3)) + int(m.group(5))) // 2
+print(f"tap row {m.group(1)} at ({x},{y})")
+subprocess.run(["adb", "shell", "input", "tap", str(x), str(y)], check=True)
+PY
+    then
+        NODE_AFTER=""
+        for i in {1..8}; do
+            sleep 2
+            NODE_AFTER="$(curl -s -m 5 http://127.0.0.1:28981/api/status | python3 -c 'import sys,json; print(json.load(sys.stdin).get("node",""))' 2>/dev/null)"
+            [ "$NODE_AFTER" = "$TARGET" ] && break
+        done
+        echo "node: ${NODE_BEFORE:-<empty>} -> ${NODE_AFTER:-<empty>} (target $TARGET)"
+        if [ "$NODE_AFTER" = "$TARGET" ]; then
+            echo "OK: 弹层选线路后 /api/status.node 已切换"
+            sleep 5
+            adb exec-out screencap -p > "$SHOTS/main-line-switched.png"
+            echo "screenshot: $SHOTS/main-line-switched.png ($(stat -c%s "$SHOTS/main-line-switched.png" 2>/dev/null || echo 0) bytes)"
+        else
+            fail "弹层选线路后 /api/status.node 未切换（${NODE_BEFORE:-empty} -> ${NODE_AFTER:-empty}）"
+        fi
+    else
+        echo "WARN: 弹层里未找到目标线路行（可能需滚动），跳过节点切换验证"
+    fi
+else
+    echo "WARN: 无法获取线路列表或弹层未打开，跳过节点切换验证"
+fi
+adb forward --remove tcp:28981 >/dev/null 2>&1
+
 adb shell "am force-stop $PKG" 2>/dev/null || true
 sleep 3
 if adb shell "ip -o addr show tun0" 2>/dev/null | grep -q "tun0"; then

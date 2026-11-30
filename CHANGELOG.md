@@ -43,6 +43,13 @@
   （核心未就绪时自动重试至多 20s），有新版本时同样显示并可点（`Intent.ACTION_VIEW`）。
 - 分应用代理页搜索框（CMP-477）：按应用名 / 包名不区分大小写过滤，过滤重建列表时从
   `PerAppConfig` 回读选中集合保住勾选，清空搜索恢复全量。
+- Android 主界面**加速面板三格指标**（CMP-489）：延迟 / 丢包 / 出口地区，跟随 `/api/status`
+  每 5s 刷新；延迟与地区取核心已有字段，丢包率由核心后台每 10s 对当前节点做 5 次 TCP 握手
+  统计（`GET /api/status` 新增 `loss_pct`，-1 = 未测/过期/节点已切换），一律实测；
+  未连接、接口失败、节点未选定或线路整体不可用（丢包 100%）时显示 `—`，不编数字。
+- Android 主界面**「切换线路」入口**（CMP-489）：右上角按钮弹出 Material 3 BottomSheet，
+  复用 `/api/nodes` 列表与 `/api/select` 切换；当前节点带「（当前）」标注，点选后立即刷新
+  三格指标，不必再开 Web 控制台。未引入新依赖（ListView + SimpleAdapter）。
 
 ### Changed
 - Android 内核构建注入版本号（此前恒为 `dev`），`/api/update` 的 `current` 与 APK `versionName`
