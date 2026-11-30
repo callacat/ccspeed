@@ -9,6 +9,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.TextView
@@ -39,6 +40,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var versionText: TextView
 
     private var wantVpn = false
+    /** 最近一次发起连接的时刻（uptimeMillis），用于区分「正在启动」与「被顶掉」。 */
+    private var lastStartAt = 0L
     private var statusJob: Job? = null
     /** 每次进入前台只查一次更新，避免来回切页反复请求。 */
     private var updateChecked = false
@@ -49,16 +52,14 @@ class MainActivity : AppCompatActivity() {
             when (intent?.action) {
                 CcspeedVpnService.ACTION_VPN_CONFLICT -> runOnUiThread {
                     wantVpn = false
-                    renderToggle()
-                    statusTitle.text = getString(R.string.main_status_disconnected)
+                    renderRunning(CcspeedRuntime.runningFlow.value)
                     statusDetail.text = getString(R.string.vpn_conflict)
                     Toast.makeText(this@MainActivity, R.string.vpn_conflict, Toast.LENGTH_LONG).show()
                 }
                 // 用户从系统状态栏/设置断开 VPN：壳要自己回到未连接态，不能等用户手动点
                 CcspeedVpnService.ACTION_VPN_REVOKED -> runOnUiThread {
                     wantVpn = false
-                    renderToggle()
-                    statusTitle.text = getString(R.string.main_status_disconnected)
+                    renderRunning(CcspeedRuntime.runningFlow.value)
                     statusDetail.text = getString(R.string.main_status_idle_hint)
                     Toast.makeText(this@MainActivity, R.string.vpn_revoked, Toast.LENGTH_SHORT).show()
                 }
@@ -109,6 +110,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 以实际运行状态为准：VPN 可能在 App 不在前台时被其他 VPN 顶掉或被系统回收，
+        // 那时 receiver 已注销、ACTION_VPN_REVOKED 广播被丢掉，wantVpn 会永久卡在 true，
+        // 界面就会出现「按钮=断开 / 状态=未连接」。超过启动宽限期仍未跑起来就认定意图失效。
+        val running = CcspeedRuntime.runningFlow.value
+        if (wantVpn && !running &&
+            SystemClock.elapsedRealtime() - lastStartAt > START_GRACE_MS
+        ) {
+            wantVpn = false
+        }
+        renderRunning(running)
         if (!updateChecked) {
             updateChecked = true
             checkUpdate()
@@ -296,6 +307,7 @@ class MainActivity : AppCompatActivity() {
     private fun onStartClicked() {
         val intent: Intent? = VpnService.prepare(this)
         wantVpn = true
+        lastStartAt = SystemClock.elapsedRealtime()
         // 必须同时刷状态：只刷按钮会出现「按钮=断开 / 状态=未连接」的矛盾（东哥截图报过）
         renderRunning(CcspeedRuntime.runningFlow.value)
         if (intent != null) {
@@ -317,6 +329,7 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == REQ_VPN) {
             if (resultCode == RESULT_OK) {
                 wantVpn = true
+                lastStartAt = SystemClock.elapsedRealtime()
                 startVpn()
             } else {
                 wantVpn = false
@@ -358,5 +371,7 @@ class MainActivity : AppCompatActivity() {
         // 冷启动时核心可能还没起来：重试 10 次 / 2s 间隔，覆盖约 20s 启动窗口
         private const val UPDATE_RETRIES = 10
         private const val UPDATE_RETRY_DELAY_MS = 2000L
+        /** 点了连接后给 VPN 启动留的宽限期；超过这个时间还没跑起来就认定意图失效（被顶掉/启动失败）。 */
+        private const val START_GRACE_MS = 5000L
     }
 }

@@ -10,6 +10,12 @@
 ## [Unreleased]
 
 ### Fixed
+- **VPN 被其他应用顶掉后界面卡死**：`ACTION_VPN_REVOKED` 广播只在 `MainActivity` 前台
+  （receiver 已注册）时能收到；其他 VPN 顶掉 ccspeed 或系统回收常发生在后台，广播丢失后
+  `wantVpn` 永久为 `true`，界面显示「未连接 + 断开按钮」，点断开又被告知未连接，进退两难。
+  改为 `onResume` 时以 `runningFlow` 实际值校正：点了连接但超过 `START_GRACE_MS`（5s）
+  仍未跑起来，就认定意图失效并清 `wantVpn`；两个广播分支（CONFLICT / REVOKED）也统一
+  走 `renderRunning()`，不再手动拼状态文案。
 - **Android 主界面状态与按钮不同步**：点「连接」后按钮已变「断开」，但状态卡片仍显示
   「未连接 / 点击下方按钮开始加速」——因为 `onStartClicked()` 只刷按钮不刷状态，且按钮用
   `wantVpn || running`、状态只用 `running` 两套口径。改为三态渲染（已连接 / 连接中 /
