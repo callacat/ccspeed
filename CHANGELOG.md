@@ -9,6 +9,11 @@
 
 ## [Unreleased]
 
+### Changed
+- **分应用列表显示包名**：同名应用（如「抖音」国内版/国际版、双开应用）只显示 label 无法
+  分辨——改为名称一行 + 包名小字一行（`RelativeSizeSpan(0.78f)` +
+  `colorOnSurfaceVariant`），搜索仍同时匹配名称与包名。实现抄自 ourplay-cli `2dc79ee`。
+
 ### Added
 - **连接与界面动效**（对齐 ourplay-cli 的手感，全部纯 `ObjectAnimator`/`ValueAnimator`，
   无新依赖）：
