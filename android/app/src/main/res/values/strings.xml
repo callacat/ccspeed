@@ -57,6 +57,11 @@
     <string name="port_notification_channel">仅端口模式</string>
     <string name="port_notification_title">仅端口模式运行中</string>
     <string name="port_notification_text">SOCKS5 0.0.0.0:1081 · 局域网可连</string>
+    <!-- 保活引导（CMP-495）：仅首次切到仅端口模式时展示一次 -->
+    <string name="port_guide_title">保持仅端口模式在线</string>
+    <string name="port_guide_message">系统可能在后台收回应用，导致局域网 SOCKS5 掉线。建议放行：\n1. 允许本 App「忽略电池优化」；\n2. 在多任务界面下拉卡片锁定本 App（ColorOS 等国产 ROM 专属，锁上后才不会被清）；\n3. （可选）Android 13+ 在「设置 › 应用 › 本应用 › 闹钟与提醒」允许精确闹钟，看门狗检查更准时（不批也能跑，只是可能迟到几分钟）。\n之后 App 每 10 分钟会自动检查并在内核掉线时拉起。</string>
+    <string name="port_guide_settings">去设置</string>
+    <string name="port_guide_later">以后再说</string>
     <string name="main_version">v%1$s</string>
     <string name="main_version_checking">检查中…</string>
     <string name="main_version_check_failed">检查失败，点击重试</string>

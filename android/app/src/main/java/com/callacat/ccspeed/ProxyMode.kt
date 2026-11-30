@@ -14,6 +14,8 @@ object ProxyMode {
     const val PREFS = "proxy_mode"
     const val KEY_MODE = "mode"
     const val KEY_PORT_RISK_ACK = "port_risk_ack"
+    /** 保活引导（电池白名单 / 多任务锁定）是否已展示过一次（CMP-495）。 */
+    const val KEY_KEEPALIVE_GUIDE_SHOWN = "keepalive_guide_shown"
     const val MODE_VPN = "vpn"
     const val MODE_PORT = "port"
 
@@ -32,6 +34,14 @@ object ProxyMode {
 
     fun setRiskAcknowledged(ctx: Context) {
         prefs(ctx).edit().putBoolean(KEY_PORT_RISK_ACK, true).apply()
+    }
+
+    /** 保活引导只展示一次：看过（无论点哪个按钮）就不再烦用户。 */
+    fun keepaliveGuideShown(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_KEEPALIVE_GUIDE_SHOWN, false)
+
+    fun setKeepaliveGuideShown(ctx: Context) {
+        prefs(ctx).edit().putBoolean(KEY_KEEPALIVE_GUIDE_SHOWN, true).apply()
     }
 
     /**
