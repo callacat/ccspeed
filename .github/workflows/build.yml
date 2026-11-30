@@ -430,8 +430,10 @@ jobs:
           working-directory: android
           script: |
             set -e
-            chmod +x avd-verify.sh
+            chmod +x avd-verify.sh port-only-verify.sh
             bash avd-verify.sh
+            # CMP-494 仅端口模式硬门（0.0.0.0:1081 监听 / 无 tun0 / 前台保活 / 停止释放）
+            bash port-only-verify.sh
       - name: Upload UI screenshots
         if: always()
         uses: actions/upload-artifact@v4

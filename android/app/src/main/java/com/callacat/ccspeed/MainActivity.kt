@@ -15,6 +15,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.Typeface
 import android.net.Uri
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -38,6 +39,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -69,6 +71,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var regionDots: LinearLayout
     private lateinit var sessionText: TextView
     private lateinit var appearanceText: TextView
+    private lateinit var portModeSwitch: MaterialSwitch
+    private lateinit var socksHint: TextView
+    private lateinit var portWarnText: TextView
+    /** 程序内改 switch 选中态时置位，避免回调把「渲染」当成「用户操作」。 */
+    private var syncingPortSwitch = false
 
     private var wantVpn = false
     /** 连接态呼吸脉冲动画（renderRunning 里按 running 启停）。 */
@@ -136,6 +143,13 @@ class MainActivity : AppCompatActivity() {
         regionDots = findViewById(R.id.regionDots)
         sessionText = findViewById(R.id.sessionText)
         appearanceText = findViewById(R.id.appearanceText)
+        portModeSwitch = findViewById(R.id.portModeSwitch)
+        socksHint = findViewById(R.id.socksHint)
+        portWarnText = findViewById(R.id.portWarnText)
+        portModeSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!syncingPortSwitch) onPortModeToggled(checked)
+        }
+        renderPortUi()
         versionText.text = getString(R.string.main_version, currentVersion())
         // 无更新时可点击手动再查一次（有更新时 renderUpdate 会把点击改成打开浏览器）
         versionText.setOnClickListener { forceCheckUpdate() }
@@ -190,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         }
         renderRunning(running)
         renderAppearance()
+        renderPortUi()
         if (running && !regionsLoaded) refreshRegions()
         if (!updateChecked) {
             updateChecked = true
@@ -362,6 +377,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderRunning(running: Boolean) {
         renderToggle()
+        updatePortHint()
         // 连接态呼吸脉冲：对齐 ourplay-cli 的 startPulse（按钮 1.0→1.05 往复）
         if (running) startPulse() else stopPulse()
         // 三态：已连接 / 连接中（点了连接但 VPN 还没起来：等授权、启动中）/ 未连接。
@@ -950,6 +966,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onStartClicked() {
+        // 仅端口模式不建 VPN：直接起前台服务，内核监听 0.0.0.0:1081
+        if (ProxyMode.mode(this) == ProxyMode.MODE_PORT) {
+            PortOnlyService.start(this)
+            if (!isIgnoringBatteryOptimizations()) requestIgnoreBatteryOptimizations()
+            renderToggle()
+            return
+        }
         val intent: Intent? = VpnService.prepare(this)
         wantVpn = true
         lastStartAt = SystemClock.elapsedRealtime()
@@ -964,10 +987,103 @@ class MainActivity : AppCompatActivity() {
 
     private fun onStopClicked() {
         wantVpn = false
-        CcspeedVpnService.stop(this)
+        if (ProxyMode.mode(this) == ProxyMode.MODE_PORT) {
+            PortOnlyService.stop(this)
+        } else {
+            CcspeedVpnService.stop(this)
+        }
         CcspeedRuntime.stop()
         renderToggle()
         Log.i(TAG, "user stopped")
+    }
+
+    // ------------------------------------------------------- 仅端口模式（CMP-494）
+
+    /** 用户拨动模式开关：开启前未确认过风险则先弹确认框。 */
+    private fun onPortModeToggled(wantPort: Boolean) {
+        if (wantPort == (ProxyMode.mode(this) == ProxyMode.MODE_PORT)) return
+        if (!wantPort || ProxyMode.riskAcknowledged(this)) {
+            applyModeChange(wantPort)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.main_port_risk_title)
+            .setMessage(R.string.main_port_risk_message)
+            .setPositiveButton(R.string.main_port_risk_continue) { _, _ ->
+                ProxyMode.setRiskAcknowledged(this)
+                applyModeChange(true)
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> renderPortUi() }
+            .setOnCancelListener { renderPortUi() }
+            .show()
+    }
+
+    /**
+     * 切模式 = 换连接方式：内核换监听地址不能原地改，一律先停旧服务/内核再起新的。
+     * 切到仅端口：停 VPN（若在连）→ 起 PortOnlyService；
+     * 切回 VPN：停 PortOnlyService → 若原本在连则走原 startVpn 流程。
+     */
+    private fun applyModeChange(toPort: Boolean) {
+        val wasRunning = CcspeedRuntime.runningFlow.value || wantVpn
+        if (toPort) {
+            ProxyMode.setMode(this, ProxyMode.MODE_PORT)
+            wantVpn = false
+            if (CcspeedVpnService.isRunning || wasRunning) CcspeedVpnService.stop(this)
+            CcspeedRuntime.stop()
+            ensureNotificationPermission()
+            PortOnlyService.start(this)
+            if (!isIgnoringBatteryOptimizations()) requestIgnoreBatteryOptimizations()
+        } else {
+            ProxyMode.setMode(this, ProxyMode.MODE_VPN)
+            if (PortOnlyService.isRunning || wasRunning) PortOnlyService.stop(this)
+            CcspeedRuntime.stop()
+            if (wasRunning) onStartClicked()
+        }
+        renderPortUi()
+        renderRunning(CcspeedRuntime.runningFlow.value)
+    }
+
+    /** 仅端口模式要长期显示常驻通知：Android 13+ 未授权时通知会被系统吞掉。 */
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        runCatching {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATION)
+        }.onFailure { Log.w(TAG, "request notification permission failed: $it") }
+    }
+
+    /** 同步开关选中态、风险提示显隐与提示行文案；全部以 ProxyMode 持久值为准。 */
+    private fun renderPortUi() {
+        if (!::portModeSwitch.isInitialized) return
+        val port = ProxyMode.mode(this) == ProxyMode.MODE_PORT
+        syncingPortSwitch = true
+        portModeSwitch.isChecked = port
+        syncingPortSwitch = false
+        portWarnText.visibility = if (port) View.VISIBLE else View.GONE
+        updatePortHint()
+    }
+
+    /** VPN 模式显示回环 SOCKS5；仅端口模式显示局域网可连地址（不显示 127.0.0.1）。 */
+    private fun updatePortHint() {
+        if (!::socksHint.isInitialized) return
+        if (ProxyMode.mode(this) != ProxyMode.MODE_PORT) {
+            socksHint.text = getString(R.string.main_socks_hint)
+            return
+        }
+        val addrs = ProxyMode.lanIPv4()
+        Log.i(TAG, "port hint running=${CcspeedRuntime.runningFlow.value} ips=$addrs")
+        socksHint.text = when {
+            !CcspeedRuntime.runningFlow.value -> getString(R.string.main_port_address_idle)
+            addrs.isEmpty() -> getString(R.string.main_port_address_none)
+            else -> getString(
+                R.string.main_port_address,
+                addrs.joinToString("   ") { "$it:${PortOnlyService.PORT}" },
+            )
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -1013,6 +1129,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "ccspeed-main"
         private const val REQ_VPN = 1001
+        private const val REQ_NOTIFICATION = 1002
         /** 指标不可用时的占位符（验收口径：断网/取不到必须是 —，不能是假数字）。 */
         private const val DASH = "—"
         /** 节点列表缓存键（冷启动未连接时仍能先显示地区卡片）。 */

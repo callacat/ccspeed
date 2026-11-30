@@ -45,6 +45,18 @@
     <string name="main_console">控制台</string>
     <string name="main_apps">分应用</string>
     <string name="main_socks_hint">SOCKS5 127.0.0.1:1081</string>
+    <!-- 仅端口模式（CMP-494）：0.0.0.0:1081 无鉴权，同网段设备可用 -->
+    <string name="main_port_switch">仅端口模式（局域网 SOCKS5）</string>
+    <string name="main_port_address">可连地址：%1$s</string>
+    <string name="main_port_address_idle">可连地址：启动后显示</string>
+    <string name="main_port_address_none">可连地址：未获取到局域网 IPv4（请检查 Wi-Fi）</string>
+    <string name="main_port_warning">⚠ 0.0.0.0:1081 无鉴权：同网段任何设备都能免费借用本机节点，并暴露同一出口身份</string>
+    <string name="main_port_risk_title">开启仅端口模式？</string>
+    <string name="main_port_risk_message">仅端口模式会把无鉴权的 SOCKS5 代理开放到 0.0.0.0:1081：同一局域网（包括公共 Wi-Fi）内的任何设备、任何 App 都能直接借用你的节点上网，也会暴露你的出口身份。只建议在可信的家庭内网使用。</string>
+    <string name="main_port_risk_continue">我已了解风险，继续</string>
+    <string name="port_notification_channel">仅端口模式</string>
+    <string name="port_notification_title">仅端口模式运行中</string>
+    <string name="port_notification_text">SOCKS5 0.0.0.0:1081 · 局域网可连</string>
     <string name="main_version">v%1$s</string>
     <string name="main_version_checking">检查中…</string>
     <string name="main_version_check_failed">检查失败，点击重试</string>
