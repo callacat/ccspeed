@@ -16,7 +16,8 @@
   首次开启弹确认框（无鉴权 SOCKS5 暴露整个局域网）。模式存 SharedPreferences，默认仍是
   **VPN 模式**，老用户行为不变；切模式时先停旧服务/内核再起新的（内核换监听地址必须重启）。
   CI 的 AVD 验收新增 `android/port-only-verify.sh` 硬门：`0.0.0.0:0439` 监听、无
-  tun0、PortOnlyService 前台、页面显示局域网地址、HOME+`am kill` 后仍监听、停止后释放。
+  tun0、PortOnlyService 前台、页面显示局域网地址、HOME+`am kill` 后仍监听、停止后释放，
+  并覆盖「切回 VPN 后内核回到 127.0.0.1:1081、tun0 接管」的回归。
 
 ## [1.0.21] - 2026-11-30
 
