@@ -6,6 +6,8 @@
     <string name="vpn_notification_text">SOCKS5 127.0.0.1:1081 · Web 控制台 127.0.0.1:28981</string>
 
     <string name="main_status_disconnected">未连接</string>
+    <string name="main_status_pending">连接中</string>
+    <string name="main_status_pending_hint">正在建立连接…</string>
     <string name="main_status_connected">已连接</string>
     <string name="main_status_idle_hint">点击下方按钮开始加速</string>
     <string name="main_status_connecting">已连接 · 正在获取节点信息…</string>

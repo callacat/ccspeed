@@ -213,18 +213,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderRunning(running: Boolean) {
         renderToggle()
-        statusTitle.text =
-            getString(if (running) R.string.main_status_connected else R.string.main_status_disconnected)
+        // 三态：已连接 / 连接中（点了连接但 VPN 还没起来：等授权、启动中）/ 未连接。
+        // 按钮用 wantVpn||running，状态必须用同一口径，否则会出现「按钮写着断开、状态写着未连接」。
+        val pending = !running && wantVpn
+        statusTitle.text = getString(
+            when {
+                running -> R.string.main_status_connected
+                pending -> R.string.main_status_pending
+                else -> R.string.main_status_disconnected
+            },
+        )
         statusTitle.setTextColor(
             MaterialColors.getColor(
                 statusTitle,
-                if (running) com.google.android.material.R.attr.colorPrimary
+                if (running || pending) com.google.android.material.R.attr.colorPrimary
                 else com.google.android.material.R.attr.colorOnSurface,
             ),
         )
 
         if (!running) {
-            statusDetail.text = getString(R.string.main_status_idle_hint)
+            statusDetail.text =
+                getString(
+                    if (pending) R.string.main_status_pending_hint
+                    else R.string.main_status_idle_hint,
+                )
             statusJob?.cancel()
             statusJob = null
             return
@@ -284,7 +296,8 @@ class MainActivity : AppCompatActivity() {
     private fun onStartClicked() {
         val intent: Intent? = VpnService.prepare(this)
         wantVpn = true
-        renderToggle()
+        // 必须同时刷状态：只刷按钮会出现「按钮=断开 / 状态=未连接」的矛盾（东哥截图报过）
+        renderRunning(CcspeedRuntime.runningFlow.value)
         if (intent != null) {
             startActivityForResult(intent, REQ_VPN)
         } else {
@@ -307,7 +320,7 @@ class MainActivity : AppCompatActivity() {
                 startVpn()
             } else {
                 wantVpn = false
-                renderToggle()
+                renderRunning(CcspeedRuntime.runningFlow.value)
                 statusDetail.text = getString(R.string.vpn_auth_denied)
             }
         }

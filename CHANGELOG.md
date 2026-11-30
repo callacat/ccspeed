@@ -9,6 +9,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Android 主界面状态与按钮不同步**：点「连接」后按钮已变「断开」，但状态卡片仍显示
+  「未连接 / 点击下方按钮开始加速」——因为 `onStartClicked()` 只刷按钮不刷状态，且按钮用
+  `wantVpn || running`、状态只用 `running` 两套口径。改为三态渲染（已连接 / 连接中 /
+  未连接）：`wantVpn` 为真但 VPN 未起来（等授权、启动中）时显示「连接中 · 正在建立连接…」
+  且标题用主色；授权被拒时同样回到一致状态。按钮与状态自此共用 `wantVpn || running` 口径。
+
 ### Added
 - **上游 SOCKS5 模式**（`-upstream` / `CC_UPSTREAM`）：配置后不走 CC 节点与私有协议，
   全部 TCP 原样交给上游 SOCKS5（域名 ATYP=domain 由上游解析），支持
