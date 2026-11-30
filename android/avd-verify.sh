@@ -95,6 +95,48 @@ sys.exit(1)
 PY
 }
 
+# ---- 主界面滚动辅助（CMP-489b：内容超过一屏，uiautomator dump 会省略屏幕外节点） ----
+_screen_wh() {
+    local size
+    size=$(adb shell wm size 2>/dev/null | head -1 | awk '{print $NF}')
+    echo "${size:-1080x1920}"
+}
+
+page_scroll_down() {
+    local wh w h
+    wh=$(_screen_wh); w=${wh%%x*}; h=${wh##*x}
+    adb shell input swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 4)) 250 >/dev/null 2>&1 || true
+}
+
+page_scroll_up() {
+    local wh w h
+    wh=$(_screen_wh); w=${wh%%x*}; h=${wh##*x}
+    adb shell input swipe $((w / 2)) $((h / 4)) $((w / 2)) $((h * 3 / 4)) 250 >/dev/null 2>&1 || true
+}
+
+scroll_to_top() {
+    local i
+    for i in 1 2 3; do page_scroll_up; done
+    sleep 0.5
+}
+
+# 向下滚动直到 dump 里出现目标文本（最多 4 次）；0=命中
+scroll_to_text() {
+    local dump=$1
+    shift
+    local i t
+    for i in 1 2 3 4; do
+        adb shell uiautomator dump "/sdcard/${dump}" >/dev/null 2>&1
+        adb pull "/sdcard/${dump}" "/tmp/${dump}" >/dev/null 2>&1
+        for t in "$@"; do
+            grep -q "text=\"$t\"" "/tmp/${dump}" 2>/dev/null && return 0
+        done
+        page_scroll_down
+        sleep 0.8
+    done
+    return 1
+}
+
 say "adb devices"
 adb devices
 
@@ -281,6 +323,8 @@ say "CMP-446 控制台打开 / 返回（硬门，必须在引擎未停时跑）"
 adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
 sleep 3
+# CMP-489b：控制台/分应用按钮现在在首屏下方，先滚到可见再点
+scroll_to_text ui_console_pre.xml "控制台" || echo "WARN: 滚动后仍未找到控制台按钮（继续尝试点击）"
 CONSOLE_OK=0
 for i in 1 2 3; do
     tap_via_uiautomator "ui_console_${i}.xml" "控制台" || true
@@ -307,6 +351,9 @@ if [ "$CONSOLE_OK" = "1" ]; then
 else
     fail "控制台未打开（点「控制台」后 ResumedActivity 不是 ConsoleActivity）"
 fi
+# 控制台验证时页面已向下滚过，回到顶部，后续指标/地区/弹层门都从首屏开始
+adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
+scroll_to_top
 
 say "CMP-489 加速面板三格指标"
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
@@ -323,6 +370,7 @@ for label in "延迟 ms" "丢包" "出口地区"; do
 done
 
 say "CMP-489 切换线路弹层（Material 3 BottomSheet）"
+scroll_to_top
 SHEET_DUMP=/tmp/ui_lines_open.xml
 SHEET_OPEN=0
 if tap_via_uiautomator ui_lines.xml "切换线路"; then
@@ -401,12 +449,14 @@ else
 fi
 adb forward --remove tcp:28981 >/dev/null 2>&1
 
-say "CMP-489b 主界面元素：地区卡片 / 状态圆点 / 会话统计 / 外观入口"
+say "CMP-489b 主界面元素：地区卡片 / 状态圆点"
 UI_B=/tmp/ui_489b.xml
-# 上一步的线路弹层在异常路径可能仍开着：先 BACK 收掉再回到主界面
+# 上一步的线路弹层在异常路径可能仍开着：先 BACK 收掉再回到主界面（并滚回顶部）
 adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
 sleep 2
+scroll_to_top
+adb forward tcp:28981 tcp:28981 >/dev/null 2>&1
 adb shell uiautomator dump /sdcard/ui_489b.xml >/dev/null 2>&1
 adb pull /sdcard/ui_489b.xml "$UI_B" >/dev/null 2>&1
 REGION_CARDS=$(grep -o 'resource-id="com.callacat.ccspeed:id/regionName"' "$UI_B" 2>/dev/null | wc -l)
@@ -417,11 +467,6 @@ else
 fi
 grep -q 'text="加速地区"' "$UI_B" 2>/dev/null && echo "OK: 「加速地区」标题存在" || fail "缺少「加速地区」标题"
 grep -q 'resource-id="com.callacat.ccspeed:id/statusDot"' "$UI_B" 2>/dev/null && echo "OK: 状态圆点存在" || fail "缺少状态圆点"
-if grep -qE 'text="[0-9]{2}:[0-9]{2}:[0-9]{2} · ↑' "$UI_B" 2>/dev/null; then
-    echo "OK: 会话时长/流量行存在"
-else
-    fail "缺少会话时长/流量行（sessionText）"
-fi
 
 say "CMP-489b 会话统计：时长递增 + 流量随访问增长（/api/stats）"
 STATS1="$(curl -s -m 5 http://127.0.0.1:28981/api/stats 2>/dev/null)"
@@ -523,6 +568,24 @@ else
     echo "WARN: 核心 API 不可用，跳过地区切换验证"
 fi
 
+say "CMP-489b 会话时长/流量行（首屏下方，滚动后检查活数据）"
+SESSION_UI_OK=0
+for i in 1 2 3 4; do
+    adb shell uiautomator dump /sdcard/ui_session.xml >/dev/null 2>&1
+    adb pull /sdcard/ui_session.xml /tmp/ui_session.xml >/dev/null 2>&1
+    if grep -qE 'text="[0-9]{2}:[0-9]{2}:[0-9]{2} · ↑' /tmp/ui_session.xml 2>/dev/null; then
+        SESSION_UI_OK=1
+        break
+    fi
+    page_scroll_down
+    sleep 0.8
+done
+if [ "$SESSION_UI_OK" = "1" ]; then
+    echo "OK: 会话时长/流量行存在（滚动可见）"
+else
+    fail "缺少会话时长/流量行（滚动后仍未找到，或只显示 —）"
+fi
+
 say "CMP-489b 外观切换（白天/夜间/跟随系统 + 重启持久）"
 if python3 - "$SHOTS" <<'PY'
 import re, subprocess, sys, time
@@ -558,9 +621,9 @@ def tap(x, y):
     adb("shell", "input", "tap", str(x), str(y))
 
 
-def screen_h():
+def screen_wh():
     m = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
-    return int(m.group(2)) if m else 2400
+    return (int(m.group(1)), int(m.group(2))) if m else (1080, 1920)
 
 
 def tap_text(xml, text):
@@ -576,26 +639,21 @@ def tap_text(xml, text):
     return False
 
 
-H = screen_h()
-xml = dump("ui_489b_appearance")
+W, H = screen_wh()
 rid = "com.callacat.ccspeed:id/appearanceText"
+xml = dump("ui_489b_appearance")
 n = node(xml, rid)
-if n is None:
-    print("FAIL: 主界面找不到 appearanceText 节点")
-    sys.exit(1)
-# 入口可能在首屏之外：向上滚动直到 bounds 完整落在屏幕内
-for _ in range(4):
-    y1 = n["bounds"][1]
-    y2 = n["bounds"][3]
-    if y1 >= 0 and y2 <= H - 60:
+# uiautomator dump 会省略屏幕外节点：入口在首屏下方时先滚动直到出现
+for _ in range(6):
+    if n is not None:
         break
-    adb("shell", "input", "swipe", str(100), str(H * 3 // 4), str(100), str(H // 3), "300")
-    time.sleep(0.6)
+    adb("shell", "input", "swipe", str(W // 2), str(H * 3 // 4), str(W // 2), str(H // 4), "300")
+    time.sleep(0.8)
     xml = dump("ui_489b_appearance")
     n = node(xml, rid)
-    if n is None:
-        print("FAIL: 滚动后 appearanceText 节点消失")
-        sys.exit(1)
+if n is None:
+    print("FAIL: 滚动 6 次后仍找不到 appearanceText 节点")
+    sys.exit(1)
 
 before = n["text"]
 print("外观入口（切换前）: %s" % before)
@@ -611,9 +669,22 @@ if len(opts) != 3:
 if not tap_text(xml, "夜间"):
     print("FAIL: 对话框里点不到「夜间」")
     sys.exit(1)
+def find_with_scroll(tag, rid, rounds=6):
+    xml = dump(tag)
+    n = node(xml, rid)
+    for _ in range(rounds):
+        if n is not None:
+            return xml, n
+        adb("shell", "input", "swipe", str(W // 2), str(H * 3 // 4), str(W // 2), str(H // 4), "300")
+        time.sleep(0.8)
+        xml = dump(tag)
+        n = node(xml, rid)
+    return xml, n
+
+
 time.sleep(3)
-xml = dump("ui_489b_night")
-n = node(xml, rid)
+# Activity 已被重建（页面回到顶部），入口在首屏下方：滚动直到出现
+xml, n = find_with_scroll("ui_489b_night", rid)
 after = n["text"] if n else ""
 print("外观入口（切换后）: %s" % after)
 if "夜间" not in after:
@@ -626,8 +697,7 @@ subprocess.run(["adb", "shell", "am", "force-stop", PKG], capture_output=True)
 time.sleep(1)
 subprocess.run(["adb", "shell", "am", "start", "-W", "-n", PKG + "/.MainActivity"], capture_output=True)
 time.sleep(4)
-xml = dump("ui_489b_restart")
-n = node(xml, rid)
+xml, n = find_with_scroll("ui_489b_restart", rid)
 after2 = n["text"] if n else ""
 print("外观入口（重启后）: %s" % after2)
 if "夜间" not in after2:
