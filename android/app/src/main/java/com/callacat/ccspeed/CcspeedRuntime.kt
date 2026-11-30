@@ -78,8 +78,12 @@ object CcspeedRuntime {
         return true
     }
 
+    /**
+     * @param listen SOCKS5 监听地址：VPN 模式用默认回环，仅端口模式传 [PortOnlyService.LISTEN]。
+     * 已有进程存活时直接复用，所以切换监听地址前调用方必须先 stop()。
+     */
     @Synchronized
-    fun start(ctx: Context): Boolean {
+    fun start(ctx: Context, listen: String = LISTEN): Boolean {
         if (process?.alive() == true) return true
         // 保存 application context 供 filesDir/crashLogFile 使用
         appContext = ctx.applicationContext
@@ -91,7 +95,7 @@ object CcspeedRuntime {
 
         val pb = ProcessBuilder(
             bin.absolutePath,
-            "-listen", LISTEN,
+            "-listen", listen,
             "-web", WEB,
         ).apply {
             // 与壳同 dataDir，ccspeed.json 由 Web 控制台写到这里

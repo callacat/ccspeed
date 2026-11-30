@@ -9,6 +9,15 @@
 
 ## [Unreleased]
 
+### Added
+- **Android 仅端口模式**（CMP-494）：新增模式开关，开启后只起 Go 内核监听
+  `0.0.0.0:1081`（前台服务保活，普通 Service 不是 VpnService），不建 TUN、不接管本机流量，
+  页面显示本机局域网可连地址（枚举私有网段 IPv4，不显示 127.0.0.1）；首页常驻风险提示，
+  首次开启弹确认框（无鉴权 SOCKS5 暴露整个局域网）。模式存 SharedPreferences，默认仍是
+  **VPN 模式**，老用户行为不变；切模式时先停旧服务/内核再起新的（内核换监听地址必须重启）。
+  CI 的 AVD 验收新增 `android/port-only-verify.sh` 硬门：`0.0.0.0:0439` 监听、无
+  tun0、PortOnlyService 前台、页面显示局域网地址、HOME+`am kill` 后仍监听、停止后释放。
+
 ## [1.0.21] - 2026-11-30
 
 ### Fixed

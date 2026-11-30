@@ -57,5 +57,15 @@
                 android:value="vpn" />
         </service>
 
+        <!-- 仅端口模式：只起 Go 内核监听 0.0.0.0:1081，不建 TUN。普通前台服务。 -->
+        <service
+            android:name=".PortOnlyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="socks5 proxy" />
+        </service>
+
     </application>
 </manifest>

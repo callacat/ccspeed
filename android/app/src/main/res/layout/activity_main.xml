@@ -181,6 +181,15 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- 仅端口模式开关：关闭=VPN 模式（默认，现状不变）；打开=只起内核监听 0.0.0.0:1081 -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/portModeSwitch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/main_port_switch"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+
         <!-- 地区横选：卡片来自 /api/nodes 的 group 归组，点选走 /api/select {"group":...} -->
         <TextView
             android:layout_width="match_parent"
@@ -237,12 +246,25 @@
             android:textColor="?attr/colorOnSurface" />
 
         <TextView
+            android:id="@+id/socksHint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="@string/main_socks_hint"
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <!-- 仅端口模式常驻风险提示（模式开启期间显示） -->
+        <TextView
+            android:id="@+id/portWarnText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="@string/main_port_warning"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorError"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
