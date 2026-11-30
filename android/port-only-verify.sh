@@ -17,9 +17,19 @@ say() { echo "=== $* ==="; }
 FAILURES=()
 fail() { echo "FAIL: $*"; FAILURES+=("$*"); }
 
-# 0.0.0.0:1081 的监听行（回环监听 0100007F:0439 不算）
+# 0.0.0.0:1081 的 LISTEN 行（awk 按第 2 列本地地址精确匹配；grep 会被尾部 00000000:00000000 误命中）
 lan_listen_line() {
-    adb shell "grep -i ':$PORT_HEX ' /proc/net/tcp 2>/dev/null" | tr -d '\r' | grep '00000000:' || true
+    adb shell "cat /proc/net/tcp 2>/dev/null" | tr -d '\r' \
+        | awk '$2 == "00000000:0439" && $4 == "0A" { print; f = 1 } END { exit !f }'
+}
+
+# 失败/定位用现场信息：前台 Activity、服务记录、原生进程、核心日志
+diag() {
+    echo "--- diag: $* ---"
+    echo "resumed: $(adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | head -1 | tr -d '\r')"
+    adb shell "dumpsys activity services $PKG" 2>/dev/null | grep -E 'ServiceRecord|isForeground=|foregroundId' | head -8 | tr -d '\r'
+    adb shell "ps -A 2>/dev/null | grep -E 'libccspeed|ccspeed-linux' | grep -v grep" | tr -d '\r'
+    adb logcat -d -s ccspeed-port:D ccspeed-runtime:D AndroidRuntime:E 2>/dev/null | tail -25 | tr -d '\r'
 }
 
 dump_ui() { # $1 = 文件名（不含扩展名），落到 /tmp/$1.xml
@@ -81,6 +91,7 @@ for i in 1 2; do
     tap_text "ui_port_notif_$i" "允许" "Allow" "确定" || break
     sleep 1
 done
+diag "切模式 + 风险确认后"
 
 say "硬门：仅端口模式监听 0.0.0.0:1081（最多等 60s）"
 LISTEN=""
@@ -90,7 +101,8 @@ for i in $(seq 1 30); do
     sleep 2
 done
 echo "--- listen ---"; echo "${LISTEN:-<none>}"
-[ -n "$LISTEN" ] || fail "0.0.0.0:1081 未监听（/proc/net/tcp 无 00000000:0439）"
+[ -n "$LISTEN" ] || fail "0.0.0.0:1081 未监听（/proc/net/tcp 无 LISTEN 00000000:0439）"
+diag "监听等待后"
 
 say "硬门：仅端口模式不建 tun0"
 TUN0=$(adb shell "ip -o addr show tun0 2>/dev/null" | tr -d '\r')
@@ -127,6 +139,10 @@ PY
     sleep 1
 done
 echo "页面可连地址: ${ADDR:-<none>}"
+if [ -z "$ADDR" ]; then
+    echo "--- 页面文本节点（诊断） ---"
+    grep -o 'text="[^"]*"' /tmp/port_page_1.xml 2>/dev/null | head -30 || true
+fi
 [ -n "$ADDR" ] || fail "页面未显示局域网可连地址"
 if [ -n "$ADDR_DUMP" ] && grep -q '127.0.0.1:1081' "$ADDR_DUMP" 2>/dev/null; then
     fail "页面仍显示 127.0.0.1:1081"
