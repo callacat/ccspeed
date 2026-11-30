@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+## [1.0.21] - 2026-11-30
+
 ### Fixed
 - **检查更新在未连 VPN 时永远失败**：`fetchUpdate()` 只拉核心
   `http://127.0.0.1:28981/api/update`，而核心由 `CcspeedVpnService` 启动——用户没连 VPN
