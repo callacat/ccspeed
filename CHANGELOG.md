@@ -10,6 +10,16 @@
 ## [Unreleased]
 
 ### Added
+- **Android 仅端口模式保活**（CMP-495）：仅端口模式的内核是 App 主进程的
+  ProcessBuilder 子进程，ColorOS 收掉主进程时内核跟着掉（东哥实测「切后台一会儿
+  内核就掉」）。补两件事：① `AlarmManager` 看门狗（`PortKeepaliveReceiver`），
+  `setExactAndAllowWhileIdle` 每 10 分钟检查 `CcspeedRuntime.running`，掉了且模式
+  仍是仅端口就重新拉起内核（不依赖 App 主进程存活），用户主动停止/切回 VPN 时
+  同步取消闹钟；开机自启走 `BOOT_COMPLETED`。② 首次切到仅端口模式时的一次性引导：
+  电池优化白名单（复用 CMP-434 的 `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`）+
+  「多任务界面下拉锁定 App」文字提示（ColorOS 专属），prefs 标记只弹一次。
+  force-stop 会清掉挂起闹钟（系统行为），重新打开 App 时 `onResume` 补挂。
+  VPN 模式逻辑零改动；AVD 硬门同步补「引导框只出现一次、点『以后再说』关闭」步骤。
 - **Android 仅端口模式**（CMP-494）：新增模式开关，开启后只起 Go 内核监听
   `0.0.0.0:1081`（前台服务保活，普通 Service 不是 VpnService），不建 TUN、不接管本机流量，
   页面显示本机局域网可连地址（枚举私有网段 IPv4，不显示 127.0.0.1）；首页常驻风险提示，

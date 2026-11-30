@@ -33,6 +33,8 @@ class PortOnlyService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             CcspeedRuntime.stop()
             isRunning = false
+            // 用户主动停止：看门狗一并停表，否则 10 分钟后会把服务拉回来
+            PortKeepaliveWatchdog.cancel(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -41,6 +43,9 @@ class PortOnlyService : Service() {
             val ok = CcspeedRuntime.start(this, LISTEN)
             Log.i(TAG, "kernel start=$ok listen=$LISTEN")
         }
+        // 内核已在跑：挂上看门狗。START_STICKY 只覆盖「服务进程被杀」，
+        // ColorOS 连进程带闹钟一起收的场景靠 10 分钟检查兜底。
+        PortKeepaliveWatchdog.arm(this)
         isRunning = true
         return START_STICKY
     }

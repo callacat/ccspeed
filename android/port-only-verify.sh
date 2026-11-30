@@ -104,6 +104,13 @@ for i in 1 2; do
     tap_text "ui_port_notif_$i" "允许" "Allow" "确定" || break
     sleep 1
 done
+# 保活引导框（CMP-495，仅首次切换出现）：点「以后再说」，不打开系统设置页
+GUIDE=0
+for i in 1 2 3; do
+    if tap_text "ui_port_guide_$i" "以后再说"; then GUIDE=1; break; fi
+    sleep 1
+done
+echo "keepalive guide dismissed=$GUIDE（0=未出现，老用户已看过也放行）"
 diag "切模式 + 风险确认后"
 
 say "硬门：仅端口模式监听 0.0.0.0:1081（Go 通配地址可能落为双栈 [::]:1081，IPv4 同样可达；最多等 60s）"

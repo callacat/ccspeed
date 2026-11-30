@@ -205,6 +205,8 @@ class MainActivity : AppCompatActivity() {
         renderRunning(running)
         renderAppearance()
         renderPortUi()
+        // force-stop 会清掉挂起的闹钟：重新打开 App 时补挂看门狗（CMP-495）
+        if (ProxyMode.mode(this) == ProxyMode.MODE_PORT) PortKeepaliveWatchdog.arm(this)
         if (running && !regionsLoaded) refreshRegions()
         if (!updateChecked) {
             updateChecked = true
@@ -1032,7 +1034,8 @@ class MainActivity : AppCompatActivity() {
             CcspeedRuntime.stop()
             ensureNotificationPermission()
             PortOnlyService.start(this)
-            if (!isIgnoringBatteryOptimizations()) requestIgnoreBatteryOptimizations()
+            // 保活引导只弹一次（CMP-495）：电池白名单 + 多任务锁定，替代原来每次直跳系统设置
+            showKeepaliveGuideOnce()
         } else {
             ProxyMode.setMode(this, ProxyMode.MODE_VPN)
             if (PortOnlyService.isRunning || wasRunning) PortOnlyService.stop(this)
@@ -1041,6 +1044,24 @@ class MainActivity : AppCompatActivity() {
         }
         renderPortUi()
         renderRunning(CcspeedRuntime.runningFlow.value)
+    }
+
+    /**
+     * 仅端口模式保活引导（CMP-495）：一次性（prefs 标记，看过就不再烦用户）。
+     * 电池白名单复用 CMP-434 的 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS；
+     * 多任务锁定是 ColorOS 专属操作，系统没有 intent 可跳，文字提示即可。
+     */
+    private fun showKeepaliveGuideOnce() {
+        if (ProxyMode.keepaliveGuideShown(this)) return
+        ProxyMode.setKeepaliveGuideShown(this)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.port_guide_title)
+            .setMessage(R.string.port_guide_message)
+            .setPositiveButton(R.string.port_guide_settings) { _, _ ->
+                requestIgnoreBatteryOptimizations()
+            }
+            .setNegativeButton(R.string.port_guide_later, null)
+            .show()
     }
 
     /** 仅端口模式要长期显示常驻通知：Android 13+ 未授权时通知会被系统吞掉。 */
