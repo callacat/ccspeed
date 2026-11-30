@@ -26,8 +26,16 @@ NODEPORT=$(cat "$tmp/node_port")
 cat > "$tmp/bin/adb" <<'STUB'
 #!/usr/bin/env bash
 STATE=${FAKE_STATE:-/tmp/__avd_stopped}
-FIXTURE='<?xml version="1.0"?><hierarchy><node text="启动" bounds="[0,0][100,100]"/><node text="OK" bounds="[0,0][100,100]"/></hierarchy>'
+FIXTURE='<?xml version="1.0"?><hierarchy><node text="启动" bounds="[0,0][100,100]"/><node text="OK" bounds="[0,0][100,100]"/><node text="切换线路" bounds="[0,0][100,100]"/><node text="延迟 ms" bounds="[0,0][100,100]"/><node text="丢包" bounds="[0,0][100,100]"/><node text="出口地区" bounds="[0,0][100,100]"/><node text="共 12 条线路，点选立即生效" bounds="[0,0][100,100]"/></hierarchy>'
 case "$*" in
+  # CMP-489：弹层打开后才有线路列表文案；FAKE_SHEET=0 模拟弹层打不开。
+  *"uiautomator dump /sdcard/ui_lines_open.xml"*)
+      if [ "${FAKE_SHEET:-1}" = "0" ]; then
+          printf '<hierarchy><node text="切换线路" bounds="[0,0][100,100]"/></hierarchy>' > /tmp/__avd_fixture.xml
+      else
+          printf '%s' "$FIXTURE" > /tmp/__avd_fixture.xml
+      fi
+      exit 0 ;;
   *"uiautomator dump"*) printf '%s' "$FIXTURE" > /tmp/__avd_fixture.xml; exit 0 ;;
   *"pull "*) cp /tmp/__avd_fixture.xml "${@: -1}" 2>/dev/null; exit 0 ;;
   *"logcat -d"*) [ -n "${FAKE_NODE:-}" ] && echo "node    : $FAKE_NODE"; exit 0 ;;
@@ -100,9 +108,10 @@ run_case "出口与直连相同"       1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TUN
 run_case "环境无外网 -> SKIP"   0 SKIP  "${CORE[@]}" FAKE_DIRECT_IP= FAKE_TUNNEL_IP=
 run_case "节点不可达 -> SKIP"   0 SKIP  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP= FAKE_NODE='127.0.0.1:1'
 run_case "控制台点不开 -> FAIL"   1 FAIL  "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='2.2.2.2' FAKE_CONSOLE=0
+run_case "切换线路弹层打不开 -> FAIL" 1 FAIL "${CORE[@]}" "${NET[@]}" FAKE_TUNNEL_IP='2.2.2.2' FAKE_SHEET=0
 
 if [ "$fails" -gt 0 ]; then
     echo "SELFTEST FAIL: $fails 项"
     exit 1
 fi
-echo "SELFTEST PASS: 9/9"
+echo "SELFTEST PASS: 10/10"

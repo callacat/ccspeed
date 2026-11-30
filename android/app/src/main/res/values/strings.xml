@@ -11,9 +11,23 @@
     <string name="main_status_connected">已连接</string>
     <string name="main_status_idle_hint">点击下方按钮开始加速</string>
     <string name="main_status_connecting">已连接 · 正在获取节点信息…</string>
-    <string name="main_status_detail">节点 %1$s · 地区 %2$s · %3$d ms</string>
+    <string name="main_status_detail">当前节点 %1$s</string>
     <string name="main_status_picking">已连接 · 正在选择最优节点…</string>
     <string name="main_status_no_info">已连接 · 控制台未就绪</string>
+    <string name="main_metric_latency">延迟 ms</string>
+    <string name="main_metric_loss">丢包</string>
+    <string name="main_metric_region">出口地区</string>
+    <!-- 指标拿不到时的占位符，禁止填假数字 -->
+    <string name="main_metric_unavailable">—</string>
+    <string name="main_switch_line">切换线路</string>
+    <string name="line_sheet_title">切换线路</string>
+    <string name="line_sheet_loading">正在获取线路…</string>
+    <string name="line_sheet_hint">共 %1$d 条线路，点选立即生效</string>
+    <string name="line_sheet_empty">暂无可用线路</string>
+    <string name="line_sheet_not_ready">控制台未就绪，请先连接</string>
+    <string name="line_sheet_current_row">%1$s（当前）</string>
+    <string name="line_switched">已切换：%1$s</string>
+    <string name="line_switch_failed">切换失败，请稍后重试</string>
     <string name="main_btn_connect">连接</string>
     <string name="main_btn_disconnect">断开</string>
     <string name="main_console">控制台</string>

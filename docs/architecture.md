@@ -26,7 +26,7 @@ Web 控制台；Android 薄壳只负责「启停 + TUN 接管 + 打开控制台�
 
 | 文件 | 职责 |
 |---|---|
-| `MainActivity.kt` | 主界面（Material 3）：启动/停止、运行状态轮询 `/api/status`、崩溃日志、电池白名单引导、分应用入口 |
+| `MainActivity.kt` | 主界面（Material 3）：启动/停止、三格加速指标（延迟/丢包/出口地区，5s 轮询 `/api/status`）、「切换线路」BottomSheet（`/api/nodes` + `/api/select`）、崩溃日志、电池白名单引导、分应用入口 |
 | `CcspeedRuntime.kt` | 按 `Build.SUPPORTED_ABIS` 从 assets 解压对应 `ccspeed-linux-<abi>` 到 `filesDir`，`chmod 700` 后 `ProcessBuilder` 启动，`HOME=filesDir`；常量 `LISTEN=127.0.0.1:1081`、`WEB=127.0.0.1:28981` |
 | `CcspeedVpnService.kt` | 前台 `VpnService`：建 TUN、写 hev 配置、拉起 `libhev-socks5-tunnel`、通知栏停止、`onRevoke`/`onTaskRemoved` 处理、分应用白名单、排除自身与内网路由 |
 | `ConsoleActivity.kt` | 内嵌 WebView 打开 `http://127.0.0.1:28981/`，带返回栏与错误兜底 |

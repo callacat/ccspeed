@@ -54,10 +54,11 @@ arm64 / x86_64 两份 `libccspeed.so` 放进 `jniLibs`，再打 APK。
 ## 测试
 
 - `go vet ./...` —— 必过（CI `vet` job）。
+- `go test ./...` —— Go 单测（`loss_test.go`：丢包测量口径/时效）；CI `vet` job 会跑。
 - `go build ./...` —— 编译验证。
 - `bash android/test-avd-verify.sh` —— AVD 门禁逻辑自测（假 adb/curl，秒级，不需要模拟器）。
-- 本仓 **Go 侧没有单元测试**；`.github/workflows/test.yml` 只是占位 workflow，
-  不要当测试覆盖。功能验证以 CI `android-emulator` 硬门或 README §5b 的 A1–A6 手工取证为准。
+- `.github/workflows/test.yml` 只是占位 workflow，不要当测试覆盖。功能验证以 CI
+  `android-emulator` 硬门或 README §5b 的 A1–A6 手工取证为准。
 - 改隧道/协议后最低验证：经 SOCKS5 从**外部服务**取到的出口 IP ≠ 直连出口 IP。
 
 ## 文档

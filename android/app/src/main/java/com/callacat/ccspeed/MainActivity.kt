@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
@@ -12,10 +13,15 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.SimpleAdapter
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,11 +42,16 @@ import java.net.URL
 class MainActivity : AppCompatActivity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusDetail: TextView
+    private lateinit var metricLatency: TextView
+    private lateinit var metricLoss: TextView
+    private lateinit var metricRegion: TextView
     private lateinit var toggleButton: MaterialButton
     private lateinit var crashText: TextView
     private lateinit var versionText: TextView
 
     private var wantVpn = false
+    /** 最近一次成功拉到的节点状态；线路弹层用它标注「当前」。 */
+    private var lastStatus: NodeStatus? = null
     /** 最近一次发起连接的时刻（uptimeMillis），用于区分「正在启动」与「被顶掉」。 */
     private var lastStartAt = 0L
     private var statusJob: Job? = null
@@ -78,6 +90,9 @@ class MainActivity : AppCompatActivity() {
 
         statusTitle = findViewById(R.id.statusTitle)
         statusDetail = findViewById(R.id.statusDetail)
+        metricLatency = findViewById(R.id.metricLatency)
+        metricLoss = findViewById(R.id.metricLoss)
+        metricRegion = findViewById(R.id.metricRegion)
         toggleButton = findViewById(R.id.toggleButton)
         crashText = findViewById(R.id.crashText)
         versionText = findViewById(R.id.versionText)
@@ -85,6 +100,9 @@ class MainActivity : AppCompatActivity() {
 
         toggleButton.setOnClickListener {
             if (wantVpn || CcspeedRuntime.runningFlow.value) onStopClicked() else onStartClicked()
+        }
+        findViewById<MaterialButton>(R.id.linesButton).setOnClickListener {
+            showLineSheet()
         }
         findViewById<MaterialButton>(R.id.consoleButton).setOnClickListener {
             startActivity(Intent(this, ConsoleActivity::class.java))
@@ -248,6 +266,8 @@ class MainActivity : AppCompatActivity() {
                     if (pending) R.string.main_status_pending_hint
                     else R.string.main_status_idle_hint,
                 )
+            lastStatus = null
+            renderMetrics(null)
             statusJob?.cancel()
             statusJob = null
             return
@@ -256,27 +276,171 @@ class MainActivity : AppCompatActivity() {
         startStatusPolling()
     }
 
-    /** 轮询本机 Web 控制台 /api/status，展示当前节点、地区与延迟。 */
+    /** 轮询本机 Web 控制台 /api/status，填充三格指标与当前节点。 */
     private fun startStatusPolling() {
         if (statusJob?.isActive == true) return
         statusJob = lifecycleScope.launch {
             while (isActive) {
                 val info = withContext(Dispatchers.IO) { runCatching { fetchNodeStatus() }.getOrNull() }
                 if (!CcspeedRuntime.runningFlow.value) break
+                lastStatus = info
+                renderMetrics(info)
                 statusDetail.text = when {
                     info == null -> getString(R.string.main_status_no_info)
                     info.name.isBlank() -> getString(R.string.main_status_picking)
-                    else -> getString(
-                        R.string.main_status_detail,
-                        info.name,
-                        info.group,
-                        info.latencyMs,
-                    )
+                    else -> getString(R.string.main_status_detail, info.name)
                 }
                 delay(5000)
             }
         }
     }
+
+    /**
+     * 三格指标：延迟 / 丢包 / 出口地区。接口失败、未连接、节点未选定、
+     * 线路整体不可用（丢包 100%）时一律显示 —，不展示陈旧值或编造值。
+     */
+    private fun renderMetrics(info: NodeStatus?) {
+        val usable = info?.takeIf { it.name.isNotBlank() && it.lossPct < 100 }
+        metricLatency.text =
+            if (usable != null && usable.latencyMs > 0) usable.latencyMs.toString() else DASH
+        metricLoss.text =
+            if (usable != null && usable.lossPct >= 0) "${usable.lossPct}%" else DASH
+        metricRegion.text =
+            if (usable != null && usable.group.isNotBlank()) usable.group else DASH
+    }
+
+    /** 切线路后立即拉一次状态，不等 5s 轮询的下一个 tick。 */
+    private fun refreshStatusNow() {
+        statusJob?.cancel()
+        statusJob = null
+        startStatusPolling()
+    }
+
+    /**
+     * 线路切换弹层：复用核心 /api/nodes 列表与 /api/select，Material 3 BottomSheet。
+     * 无新依赖：列表用系统 ListView + SimpleAdapter。
+     */
+    private fun showLineSheet() {
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(20), dp(24), dp(8))
+        }
+        val title = TextView(this).apply {
+            text = getString(R.string.line_sheet_title)
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val hint = TextView(this).apply {
+            text = getString(R.string.line_sheet_loading)
+            textSize = 13f
+            setPadding(0, dp(6), 0, dp(12))
+            setTextColor(
+                MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant),
+            )
+        }
+        val list = ListView(this)
+        root.addView(title)
+        root.addView(hint)
+        root.addView(
+            list,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.5).toInt(),
+            ),
+        )
+        sheet.setContentView(root)
+        sheet.show()
+
+        lifecycleScope.launch {
+            val nodes = withContext(Dispatchers.IO) { runCatching { fetchNodes() }.getOrNull() }
+            if (!sheet.isShowing) return@launch
+            if (nodes == null) {
+                hint.text = getString(R.string.line_sheet_not_ready)
+                return@launch
+            }
+            if (nodes.isEmpty()) {
+                hint.text = getString(R.string.line_sheet_empty)
+                return@launch
+            }
+            hint.text = getString(R.string.line_sheet_hint, nodes.size)
+            val current = lastStatus?.addr.orEmpty()
+            val rows = nodes.map { n ->
+                mapOf(
+                    "name" to
+                        if (n.addr == current) getString(R.string.line_sheet_current_row, n.name)
+                        else n.name,
+                    "sub" to "${n.group} · ${n.addr}",
+                )
+            }
+            list.adapter = SimpleAdapter(
+                this@MainActivity,
+                rows,
+                android.R.layout.simple_list_item_2,
+                arrayOf("name", "sub"),
+                intArrayOf(android.R.id.text1, android.R.id.text2),
+            )
+            list.setOnItemClickListener { _, _, pos, _ ->
+                val node = nodes.getOrNull(pos) ?: return@setOnItemClickListener
+                sheet.dismiss()
+                selectLine(node)
+            }
+        }
+    }
+
+    private fun selectLine(node: LineNode) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { postSelect(node.addr) }.getOrDefault(false) }
+            if (!ok) {
+                Toast.makeText(this@MainActivity, R.string.line_switch_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            Toast.makeText(
+                this@MainActivity,
+                getString(R.string.line_switched, node.name),
+                Toast.LENGTH_SHORT,
+            ).show()
+            refreshStatusNow()
+        }
+    }
+
+    private fun fetchNodes(): List<LineNode> {
+        val conn = (URL("http://127.0.0.1:28981/api/nodes").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 800
+            readTimeout = 1500
+        }
+        return try {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = JSONArray(body)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                LineNode(o.optString("addr"), o.optString("name"), o.optString("group"))
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun postSelect(addr: String): Boolean {
+        val conn = (URL("http://127.0.0.1:28981/api/select").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 1500
+            // apiSelect 同步做一次端到端测速，留足 8s
+            readTimeout = 8000
+            setRequestProperty("Content-Type", "application/json")
+        }
+        return try {
+            conn.outputStream.use { it.write(JSONObject().put("addr", addr).toString().toByteArray()) }
+            if (conn.responseCode != 200) return false
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(body).optBoolean("ok")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun fetchNodeStatus(): NodeStatus? {
         val conn = (URL("http://127.0.0.1:28981/api/status").openConnection() as HttpURLConnection).apply {
@@ -287,16 +451,27 @@ class MainActivity : AppCompatActivity() {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             NodeStatus(
+                addr = json.optString("node"),
                 name = json.optString("node_name"),
                 group = json.optString("node_group"),
                 latencyMs = json.optInt("latency_ms"),
+                // -1 = 未测/过期（核心侧口径），界面上显示 —
+                lossPct = json.optInt("loss_pct", -1),
             )
         } finally {
             conn.disconnect()
         }
     }
 
-    private data class NodeStatus(val name: String, val group: String, val latencyMs: Int)
+    private data class NodeStatus(
+        val addr: String,
+        val name: String,
+        val group: String,
+        val latencyMs: Int,
+        val lossPct: Int,
+    )
+
+    private data class LineNode(val addr: String, val name: String, val group: String)
 
     override fun onDestroy() {
         super.onDestroy()
@@ -368,6 +543,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "ccspeed-main"
         private const val REQ_VPN = 1001
+        /** 指标不可用时的占位符（验收口径：断网/取不到必须是 —，不能是假数字）。 */
+        private const val DASH = "—"
         // 冷启动时核心可能还没起来：重试 10 次 / 2s 间隔，覆盖约 20s 启动窗口
         private const val UPDATE_RETRIES = 10
         private const val UPDATE_RETRY_DELAY_MS = 2000L
