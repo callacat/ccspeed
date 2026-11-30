@@ -49,6 +49,17 @@ class ConsoleActivity : AppCompatActivity() {
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         }
         web.webViewClient = object : WebViewClient() {
+            // 外观与主界面选择对齐：app 选了白天/夜间就把控制台的 data-theme 同步过去
+            // （控制台自己的深/浅色变量见 ui.go 的 :root[data-theme="light"]）。
+            override fun onPageFinished(view: WebView, url: String) {
+                val theme = when (Appearance.mode(this@ConsoleActivity)) {
+                    Appearance.MODE_DAY -> "light"
+                    Appearance.MODE_NIGHT -> "dark"
+                    else -> return
+                }
+                view.evaluateJavascript("document.documentElement.dataset.theme='$theme'", null)
+            }
+
             // 版本更新等外链不在控制台 WebView 里打开，避免把控制台本身导航走。
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val host = request.url?.host ?: return false

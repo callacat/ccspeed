@@ -308,6 +308,7 @@ func handleUDP(c net.Conn, host string, port int, udpNode string) {
 			if err != nil {
 				return
 			}
+			traffic.addDown(int64(n))
 			if n < 14 {
 				continue
 			}
@@ -334,6 +335,7 @@ func handleUDP(c net.Conn, host string, port int, udpNode string) {
 		if err != nil {
 			return
 		}
+		traffic.addUp(int64(n))
 		if client == nil {
 			client = addr
 		}
@@ -356,6 +358,7 @@ func handleUDP(c net.Conn, host string, port int, udpNode string) {
 				out = append(out, 0, 53)
 				out = append(out, resp...)
 				cudp.WriteTo(out, who)
+				traffic.addDown(int64(len(out)))
 			}(
 				append(net.IP(nil), ip.To4()...),
 				append([]byte(nil), payload...),

@@ -138,6 +138,8 @@ GET  /api/status   listen/node/latency/loss_pct/候选数/SOCKS5 是否需鉴权
                    （loss_pct：当前节点 5 次 TCP 握手丢包率，-1=未测/过期/节点已切换）
 GET  /api/nodes    候选节点列表（addr/name/group 分组）
 POST /api/select   {"addr":"host:port"}  切换节点（只影响新连接，老连接不断）
+                   {"group":"日本"}         在指定地区内并发测速选最快节点
+GET  /api/stats    会话统计：started_at/uptime_s/conns_active/conns_total/bytes_up/bytes_down
 GET  /api/logs     最近 200 行日志
 GET  /api/config   凭据是否设置、控制台端口、配置文件路径
 POST /api/config   写凭据/SOCKS5 账号/控制台端口到 ccspeed.json
