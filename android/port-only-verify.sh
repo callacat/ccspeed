@@ -17,10 +17,16 @@ say() { echo "=== $* ==="; }
 FAILURES=()
 fail() { echo "FAIL: $*"; FAILURES+=("$*"); }
 
-# 0.0.0.0:1081 的 LISTEN 行（awk 按第 2 列本地地址精确匹配；grep 会被尾部 00000000:00000000 误命中）
+# 通配监听（IPv4 0.0.0.0 或 Go 双栈 [::]，后者 v6only=0 同样接受 IPv4 局域网连接）
 lan_listen_line() {
-    adb shell "cat /proc/net/tcp 2>/dev/null" | tr -d '\r' \
-        | awk '$2 == "00000000:0439" && $4 == "0A" { print; f = 1 } END { exit !f }'
+    local t4 t6
+    t4=$(adb shell "cat /proc/net/tcp 2>/dev/null" | tr -d '\r' \
+        | awk -v p="00000000:$PORT_HEX" '$2 == p && $4 == "0A" { print }')
+    t6=$(adb shell "cat /proc/net/tcp6 2>/dev/null" | tr -d '\r' \
+        | awk -v p="00000000000000000000000000000000:$PORT_HEX" '$2 == p && $4 == "0A" { print }')
+    if [ -n "$t4" ]; then echo "$t4"; return 0; fi
+    if [ -n "$t6" ]; then echo "$t6"; return 0; fi
+    return 1
 }
 
 # 失败/定位用现场信息：前台 Activity、服务记录、原生进程、核心日志
@@ -64,7 +70,7 @@ say "前置：App 停止，1081 不在监听（模式应为默认 VPN）"
 adb shell am force-stop "$PKG" >/dev/null 2>&1
 adb shell am stopservice -n "$PKG/.CcspeedVpnService" >/dev/null 2>&1 || true
 sleep 2
-[ -z "$(lan_listen_line)" ] || fail "前置状态异常：1081 已在监听"
+[ -z "$(lan_listen_line)" ] || fail "前置状态异常：1081 已在通配地址监听"
 
 say "启动 App，切到仅端口模式"
 # 预授通知权限：Android 13+ 未授权会弹系统对话框挡住页面（正式产品在首次开启时申请）
@@ -93,7 +99,7 @@ for i in 1 2; do
 done
 diag "切模式 + 风险确认后"
 
-say "硬门：仅端口模式监听 0.0.0.0:1081（最多等 60s）"
+say "硬门：仅端口模式监听 0.0.0.0:1081（Go 通配地址可能落为双栈 [::]:1081，IPv4 同样可达；最多等 60s）"
 LISTEN=""
 for i in $(seq 1 30); do
     LISTEN=$(lan_listen_line)
@@ -101,8 +107,15 @@ for i in $(seq 1 30); do
     sleep 2
 done
 echo "--- listen ---"; echo "${LISTEN:-<none>}"
-[ -n "$LISTEN" ] || fail "0.0.0.0:1081 未监听（/proc/net/tcp 无 LISTEN 00000000:0439）"
+[ -n "$LISTEN" ] || fail "1081 未在通配地址监听（/proc/net/tcp{,6} 无 LISTEN :0439）"
 diag "监听等待后"
+
+say "硬门：应用取到局域网 IPv4（logcat，供页面显示）"
+adb shell "ip -4 addr show 2>/dev/null | grep inet" | tr -d '\r' | head -6
+HINT_LOG=$(adb logcat -d -s ccspeed-main:I 2>/dev/null | grep 'port hint' \
+    | grep -E '\[[^]]*((10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.' | tail -1 | tr -d '\r')
+echo "logcat: ${HINT_LOG:-<none>}"
+[ -n "$HINT_LOG" ] || fail "应用未取到私有网段 IPv4（logcat port hint ips 为空）"
 
 say "硬门：仅端口模式不建 tun0"
 TUN0=$(adb shell "ip -o addr show tun0 2>/dev/null" | tr -d '\r')
@@ -115,39 +128,48 @@ echo "$SVC" | grep -q 'PortOnlyService' || fail "PortOnlyService 未在运行"
 echo "$SVC" | grep -q 'isForeground=true' || fail "PortOnlyService 不是前台服务（isForeground=true 未出现）"
 
 say "硬门：页面显示局域网 IPv4:1081（且不出现 127.0.0.1:1081）"
-# 地址行在首屏下方（主界面超一屏，uiautomator dump 会省略屏幕外节点），先滚动到可见
+# 地址行在首屏下方（uiautomator dump 会省略屏幕外节点）：按 resource-id 读 socksHint 文本，
+# 找不到就滚动（从状态卡区域起手，避免落在按钮上）最多 6 轮。
 SIZE=$(adb shell wm size 2>/dev/null | head -1 | awk '{print $NF}')
 W=$(echo "${SIZE:-1080x1920}" | cut -dx -f1)
 H=$(echo "${SIZE:-1080x1920}" | cut -dx -f2)
-ADDR=""
-ADDR_DUMP=""
-for i in 1 2 3 4; do
+HINT=""
+HINT_TEXT=""
+for i in 1 2 3 4 5 6; do
     dump_ui "port_page_$i"
-    ADDR=$(python3 - "$i" <<'PY'
+    HINT=$(python3 - "$i" <<'PY'
 import re, sys
 try:
     xml = open('/tmp/port_page_%s.xml' % sys.argv[1], encoding='utf-8').read()
 except OSError:
-    print('')
+    print('-')
     raise SystemExit(0)
-ips = re.findall(r'((?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}:1081)', xml)
-print(','.join(sorted(set(ips))))
+m = re.search(r'<node[^>]*resource-id="com.callacat.ccspeed:id/socksHint"[^>]*>', xml)
+txt = ''
+if m:
+    t = re.search(r'text="([^"]*)"', m.group(0))
+    txt = t.group(1) if t else ''
+hit = re.search(r'((?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}:1081)', txt)
+print((hit.group(1) if hit else '-') + '|' + (txt if txt else '-'))
 PY
 )
-    if [ -n "$ADDR" ]; then ADDR_DUMP="/tmp/port_page_$i.xml"; break; fi
-    adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 250 >/dev/null 2>&1 || true
+    HINT_TEXT="${HINT#*|}"
+    HINT="${HINT%%|*}"
+    echo "round $i: socksHint='${HINT_TEXT}'"
+    [ -n "$HINT" ] && [ "$HINT" != "-" ] && break
+    adb shell input swipe $((W / 2)) $((H * 30 / 100)) $((W / 2)) $((H * 8 / 100)) 400 >/dev/null 2>&1 || true
     sleep 1
 done
-echo "页面可连地址: ${ADDR:-<none>}"
-if [ -z "$ADDR" ]; then
+echo "页面可连地址: ${HINT_TEXT}"
+if [ -z "$HINT" ] || [ "$HINT" = "-" ]; then
     echo "--- 页面文本节点（诊断） ---"
-    grep -o 'text="[^"]*"' /tmp/port_page_1.xml 2>/dev/null | head -30 || true
+    grep -o 'text="[^"]*"' /tmp/port_page_1.xml 2>/dev/null || true
 fi
-[ -n "$ADDR" ] || fail "页面未显示局域网可连地址"
-if [ -n "$ADDR_DUMP" ] && grep -q '127.0.0.1:1081' "$ADDR_DUMP" 2>/dev/null; then
+[ -n "$HINT" ] && [ "$HINT" != "-" ] || fail "页面未显示局域网可连地址"
+if echo "$HINT_TEXT" | grep -q '127.0.0.1:1081'; then
     fail "页面仍显示 127.0.0.1:1081"
 else
-    echo "OK: 页面未出现 127.0.0.1:1081"
+    echo "OK: 页面地址不含 127.0.0.1:1081"
 fi
 
 say "硬门：前台保活（HOME + am kill 后仍监听）"
@@ -173,7 +195,7 @@ for i in $(seq 1 10); do
     [ -z "$GONE" ] && break
     sleep 2
 done
-[ -z "$GONE" ] || fail "停止后 0.0.0.0:1081 仍在监听"
+[ -z "$GONE" ] || fail "停止后 1081 仍在通配地址监听"
 echo "--- after stop: native ---"
 adb shell "ps -A 2>/dev/null | grep -E 'libccspeed\.so|ccspeed-linux' | grep -v grep || echo 'OK: no ccspeed native process'" | tr -d '\r'
 

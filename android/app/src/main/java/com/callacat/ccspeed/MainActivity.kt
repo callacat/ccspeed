@@ -1075,6 +1075,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val addrs = ProxyMode.lanIPv4()
+        Log.i(TAG, "port hint running=${CcspeedRuntime.runningFlow.value} ips=$addrs")
         socksHint.text = when {
             !CcspeedRuntime.runningFlow.value -> getString(R.string.main_port_address_idle)
             addrs.isEmpty() -> getString(R.string.main_port_address_none)
