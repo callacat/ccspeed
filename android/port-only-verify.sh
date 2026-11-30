@@ -4,6 +4,7 @@
 #   2) PortOnlyService 是前台服务，页面显示局域网 IPv4:1081（不显示 127.0.0.1）
 #   3) HOME + am kill 后仍监听（前台保活）
 #   4) 应用「断开」（同通知「停止」的 ACTION_STOP）后内核与监听一起释放
+#   5) 切回 VPN 模式后内核回到 127.0.0.1:1081 且 tun0 接管（原 VPN 流程不变）
 # 判据口径与 avd-verify.sh 一致：/proc/net/tcp 里 00000000:0439 = 0.0.0.0:1081。
 set -uo pipefail
 
@@ -27,6 +28,12 @@ lan_listen_line() {
     if [ -n "$t4" ]; then echo "$t4"; return 0; fi
     if [ -n "$t6" ]; then echo "$t6"; return 0; fi
     return 1
+}
+
+# 回环监听行（VPN 模式内核应绑 127.0.0.1:1081）
+loop_listen_line() {
+    adb shell "cat /proc/net/tcp 2>/dev/null" | tr -d '\r' \
+        | awk -v p="0100007F:$PORT_HEX" '$2 == p && $4 == "0A" { print }'
 }
 
 # 失败/定位用现场信息：前台 Activity、服务记录、原生进程、核心日志
@@ -213,10 +220,50 @@ diag "断开后"
 echo "--- after stop: native ---"
 adb shell "ps -A 2>/dev/null | grep -E 'libccspeed\.so|ccspeed-linux' | grep -v grep || echo 'OK: no ccspeed native process'" | tr -d '\r'
 
+say "验收 #3：切回 VPN 模式 → 内核回到 127.0.0.1:1081 且 tun0 接管（原 VPN 流程不变）"
+# 当前已断开、模式仍是「仅端口」；拨回 VPN（关闭开关不需要风险确认）
+BACK=0
+for i in 1 2 3; do
+    if tap_text "ui_vpn_$i" "仅端口模式（局域网 SOCKS5）"; then BACK=1; break; fi
+    sleep 2
+done
+[ "$BACK" = "1" ] || fail "切回 VPN：未找到模式开关"
+sleep 2
+CONNECT=0
+for i in 1 2 3; do
+    if tap_text "ui_vpn_connect_$i" "连接"; then CONNECT=1; break; fi
+    sleep 2
+done
+[ "$CONNECT" = "1" ] || fail "切回 VPN：未找到「连接」按钮"
+# 历史已授权时不会弹 VpnService 授权框；出现则点掉（容忍）
+for i in 1 2 3; do
+    tap_text "ui_vpn_auth_$i" "OK" "确定" "允许" "Allow" || break
+    sleep 1
+done
+TUN0=""; LOOP=""; WILD=""
+for i in $(seq 1 20); do
+    TUN0=$(adb shell "ip -o addr show tun0 2>/dev/null" | tr -d '\r')
+    LOOP=$(loop_listen_line)
+    WILD=$(lan_listen_line)
+    if [ -n "$TUN0" ] && [ -n "$LOOP" ]; then break; fi
+    sleep 2
+done
+echo "tun0: ${TUN0:-<none>}"
+echo "loopback 1081: ${LOOP:-<none>}"
+echo "wildcard 1081: ${WILD:-<none>}"
+[ -n "$TUN0" ] || fail "切回 VPN 后 tun0 未建立"
+[ -n "$LOOP" ] || fail "切回 VPN 后内核未回到回环监听 127.0.0.1:1081"
+[ -z "$WILD" ] || fail "切回 VPN 后 1081 仍在通配地址监听（端口服务未停干净）"
+adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+sleep 2
+echo "--- after force-stop: tun0/native ---"
+adb shell "ip -o addr show tun0 2>/dev/null || echo 'OK: tun0 gone'" | tr -d '\r'
+adb shell "ps -A 2>/dev/null | grep -E 'libccspeed\.so|ccspeed-linux' | grep -v grep || echo 'OK: no ccspeed native process'" | tr -d '\r'
+
 say "结果"
 if [ "${#FAILURES[@]}" -gt 0 ]; then
     echo "RESULT: FAIL（${#FAILURES[@]} 项硬门未过）"
     for f in "${FAILURES[@]}"; do echo "  - $f"; done
     exit 1
 fi
-echo "RESULT: PASS（仅端口模式：0.0.0.0:1081 监听 / 无 tun0 / 前台服务 / 地址显示 / 保活 / 停止释放 全过）"
+echo "RESULT: PASS（仅端口模式：0.0.0.0:1081 监听 / 无 tun0 / 前台服务 / 地址显示 / 保活 / 停止释放 / 切回 VPN 全过）"
