@@ -1,5 +1,7 @@
 package com.callacat.ccspeed
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.content.BroadcastReceiver
@@ -19,6 +21,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -150,9 +153,11 @@ class MainActivity : AppCompatActivity() {
         renderAppearance()
         findViewById<MaterialButton>(R.id.consoleButton).setOnClickListener {
             startActivity(Intent(this, ConsoleActivity::class.java))
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
         findViewById<MaterialButton>(R.id.appsButton).setOnClickListener {
             startActivity(Intent(this, PerAppProxyActivity::class.java))
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
 
         showCrashLogIfAny()
@@ -307,18 +312,17 @@ class MainActivity : AppCompatActivity() {
                 else com.google.android.material.R.attr.colorOnSurface,
             ),
         )
-        // 状态圆点：绿=已连接 / 黄=连接中 / 灰=未连接
-        statusDot.backgroundTintList =
-            ColorStateList.valueOf(
-                ContextCompat.getColor(
-                    this,
-                    when {
-                        running -> R.color.state_connected
-                        pending -> R.color.state_connecting
-                        else -> R.color.state_idle
-                    },
-                ),
-            )
+        // 状态圆点：绿=已连接 / 黄=连接中 / 灰=未连接（颜色过渡 200ms）
+        animateDotColor(
+            ContextCompat.getColor(
+                this,
+                when {
+                    running -> R.color.state_connected
+                    pending -> R.color.state_connecting
+                    else -> R.color.state_idle
+                },
+            ),
+        )
 
         if (!running) {
             statusDetail.text =
@@ -369,6 +373,46 @@ class MainActivity : AppCompatActivity() {
         toggleButton.scaleY = 1f
     }
 
+    /** 状态圆点颜色过渡（200ms），避免绿/黄/灰硬切。 */
+    private fun animateDotColor(target: Int) {
+        val current = statusDot.backgroundTintList?.defaultColor ?: target
+        if (current == target) return
+        ValueAnimator.ofObject(ArgbEvaluator(), current, target).apply {
+            duration = 200
+            addUpdateListener {
+                statusDot.backgroundTintList =
+                    ColorStateList.valueOf(it.animatedValue as Int)
+            }
+            start()
+        }
+    }
+
+    /** 指标数字滚动（400ms）：延迟从旧值滚到新值，避免每 5s 硬跳。target 为 null 时直接显示 — */
+    private fun animateMetric(tv: TextView, target: Int?, suffix: String = "", fromText: String = "") {
+        if (target == null) {
+            tv.text = DASH
+            return
+        }
+        val current = tv.text.toString().removeSuffix(suffix).removeSuffix(fromText).toIntOrNull() ?: 0
+        if (current == target) {
+            tv.text = "$target$suffix"
+            return
+        }
+        ValueAnimator.ofInt(current, target).apply {
+            duration = 400
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { tv.text = "${it.animatedValue}$suffix" }
+            start()
+        }
+    }
+
+    /** 地区卡片选中态缩放（150ms）。 */
+    private fun animateCardSelected(v: View, selected: Boolean) {
+        val scale = if (selected) 1.03f else 1f
+        v.animate().scaleX(scale).scaleY(scale).setDuration(150)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
     /** 轮询本机 Web 控制台 /api/status，展示当前节点、地区与延迟。 */
     private fun startStatusPolling() {
         if (statusJob?.isActive == true) return
@@ -395,8 +439,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun renderMetrics(info: NodeStatus?) {
         val usable = info?.takeIf { it.name.isNotBlank() && it.lossPct < 100 }
-        metricLatency.text =
-            if (usable != null && usable.latencyMs > 0) usable.latencyMs.toString() else DASH
+        // 数字滚动：延迟滚动计数，丢包/地区直接替换（它们是字符串/百分比，滚动无意义）
+        animateMetric(metricLatency, if (usable != null && usable.latencyMs > 0) usable.latencyMs else null)
         metricLoss.text =
             if (usable != null && usable.lossPct >= 0) "${usable.lossPct}%" else DASH
         metricRegion.text =
@@ -506,6 +550,7 @@ class MainActivity : AppCompatActivity() {
             val isSel = group == selected
             card.root.background = regionCardBackground(card.root, isSel)
             card.root.alpha = if (isSel) 1f else 0.72f
+            animateCardSelected(card.root, isSel)
             val ms = if (isSel) lastStatus?.latencyMs ?: 0 else 0
             if (ms > 0) {
                 card.latency.text = getString(R.string.region_latency_unit, ms)

@@ -10,8 +10,13 @@
 ## [Unreleased]
 
 ### Added
-- **连接态呼吸动效**：对齐 ourplay-cli 的 `startPulse`，连接后按钮 1.0↔1.05 往复
-  （900ms，AccelerateDecelerate），断开自动归位。
+- **连接与界面动效**（对齐 ourplay-cli 的手感，全部纯 `ObjectAnimator`/`ValueAnimator`，
+  无新依赖）：
+  - 连接后按钮呼吸脉冲：1.0↔1.05 往复，900ms，断开自动归位
+  - 状态圆点颜色过渡 200ms（绿/黄/灰不再硬切）
+  - 延迟数字滚动计数 400ms（每 5s 刷新不再硬跳；丢包/地区是字符串不滚动）
+  - 地区卡片选中态缩放 150ms（选中 1.03 / 未选 1.0）
+  - 控制台 / 分应用页面切换淡入淡出（`overridePendingTransition`）
 
 ### Fixed
 - **线路切换弹层下滑误收**：弹层用系统 `ListView`（不是 `NestedScrollingChild`），
