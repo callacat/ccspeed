@@ -224,15 +224,15 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/toggleButton"
-            android:layout_width="176dp"
-            android:layout_height="176dp"
+            android:layout_width="120dp"
+            android:layout_height="120dp"
             android:layout_marginTop="28dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="@string/main_btn_connect"
             android:textAllCaps="false"
-            android:textSize="22sp"
-            app:cornerRadius="88dp" />
+            android:textSize="18sp"
+            app:cornerRadius="60dp" />
 
         <!-- 会话时长 + 上下行流量（核心 /api/stats，每秒刷新） -->
         <TextView
@@ -303,10 +303,12 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:minHeight="48dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
             android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/versionText"
@@ -316,11 +318,13 @@
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="4dp"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textSize="17sp" />
 
         <TextView
             android:id="@+id/crashText"
