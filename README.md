@@ -236,7 +236,7 @@ SOCKS5 端口——**全在 Web 控制台完成，Kotlin 壳不复制任何业�
 1. **安装**：CI 的 `android` job 产出 `ccspeed-<versionName>-debug.apk`
    （版本号规则见下节，例如 `ccspeed-0.1.0-round270-debug.apk`）。
    `adb install ccspeed-0.1.0-round270-debug.apk`
-2. **授权**：点「启动」，系统弹 VpnService 授权对话框，同意。
+2. **授权**：点「连接」，系统弹 VpnService 授权对话框，同意。
 3. **接管**：壳建 TUN 并拉起 tun2socks（[hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel)
    2.20.0 的 `libhev-socks5-tunnel.so`，arm64 + x86_64 两套 JNI），把全流量转发到
    `127.0.0.1:1081` 的 SOCKS5。TCP 走 CONNECT，DNS 与 UDP 走
@@ -245,8 +245,22 @@ SOCKS5 端口——**全在 Web 控制台完成，Kotlin 壳不复制任何业�
    `http://127.0.0.1:28981/`，在表单里填 CC API 凭据
    （写 `ccspeed.json` 到 app-internal，权限 600）。
    没有独立浏览器时壳内兜底 WebView 打开控制台。
-5. **停止**：点「停止」或下拉通知栏「停止」。VpnService 关闭、native
+5. **停止**：点「断开」或下拉通知栏「停止」。VpnService 关闭、native
    进程退出、端口释放。
+
+### 仅端口模式（局域网 SOCKS5）
+
+主界面「仅端口模式（局域网 SOCKS5）」开关，**默认关 = VPN 模式**，老用户行为不变：
+
+- **开**：只起内嵌内核监听 `0.0.0.0:1081`（前台服务保活，普通 Service 不是 VpnService），
+  不建 TUN、不接管本机流量；页面显示本机局域网可连地址（如 `192.168.1.23:1081`），
+  同网段设备按普通 SOCKS5 使用。
+- **无鉴权风险**：同网段任何人都能借用本机节点、共享同一出口身份。首页常驻红色提示，
+  首次开启需确认。
+- **保活**：前台服务 + `AlarmManager` 看门狗兜底拉起内核（`ELAPSED_REALTIME` 非唤醒闹钟，
+  30 分钟一次，不打断 Doze；代价是内核被系统收掉后恢复可能到 30 分钟级）。首次开启会
+  引导加入电池优化白名单（ColorOS 另建议多任务界面下拉锁定 App）。
+- 切模式先停旧服务/内核再起新的；`force-stop` 会清掉挂起闹钟，重开 App 自动补挂。
 
 ### 内嵌二进制与 ABI 选择
 
