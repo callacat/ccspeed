@@ -9,6 +9,12 @@
 
 ## [Unreleased]
 
+### Changed
+- **仅端口看门狗降耗电**（东哥实测：白名单后不再断，但掉电明显）：
+  闹钟从 `ELAPSED_REALTIME_WAKEUP` 改为 `ELAPSED_REALTIME`（**非唤醒**，不打断 Doze），
+  间隔 10min → 30min。看门狗只是兜底，主力是「前台服务 + 白名单」，没必要频繁唤醒 CPU。
+  代价：内核被系统收掉后，恢复时间从分钟级变成 30 分钟级（Doze 期间可能更久）。
+
 ### Added
 - **Android 仅端口模式保活**（CMP-495）：仅端口模式的内核是 App 主进程的
   ProcessBuilder 子进程，ColorOS 收掉主进程时内核跟着掉（东哥实测「切后台一会儿

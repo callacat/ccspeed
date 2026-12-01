@@ -59,7 +59,7 @@ class PortKeepaliveReceiver : BroadcastReceiver() {
 
 object PortKeepaliveWatchdog {
     const val ACTION_CHECK = "com.callacat.ccspeed.action.PORT_KEEPALIVE_CHECK"
-    private const val INTERVAL_MS = 10 * 60 * 1000L
+    private const val INTERVAL_MS = 30 * 60 * 1000L
 
     private fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
@@ -75,15 +75,18 @@ object PortKeepaliveWatchdog {
         runCatching {
             val am = app.getSystemService(AlarmManager::class.java)
             val at = SystemClock.elapsedRealtime() + INTERVAL_MS
-            // ELAPSED_REALTIME_WAKEUP：不受用户改系统时钟影响；精确闹钟 Doze 期间也放行
+            // 不用 _WAKEUP：「检查内核是否还活着」不需要立刻执行，非唤醒闹钟不打断 Doze，
+            // 系统能进深度睡眠（东哥实测 WAKEUP + 10min 组合很耗电，这是主因）。
+            // 选 ELAPSED_REALTIME 而非 RTC：不受用户改系统时钟影响；elapsedRealtime 重启归零
+            // 只会让那次检查自然延后，不会造成集中唤醒。
             try {
-                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pendingIntent(app))
-                Log.i(TAG, "armed(exact) +${INTERVAL_MS}ms")
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME, at, pendingIntent(app))
+                Log.i(TAG, "armed(exact, no-wakeup) +${INTERVAL_MS}ms")
             } catch (se: SecurityException) {
                 // Android 13+ 精确闹钟要用户单独授权（SCHEDULE_EXACT_ALARM 默认拒）：
-                // 退 setAndAllowWhileIdle 不需任何权限，Doze 期间仍放行只是不精确（可能迟到几分钟）
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pendingIntent(app))
-                Log.w(TAG, "armed(inexact, exact-alarm denied) +${INTERVAL_MS}ms")
+                // 退 setAndAllowWhileIdle 不需任何权限，Doze 期间还会合并到维护窗口执行。
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME, at, pendingIntent(app))
+                Log.w(TAG, "armed(inexact, no-wakeup, exact-alarm denied) +${INTERVAL_MS}ms")
             }
         }.onFailure { Log.w(TAG, "arm failed: $it") }
     }
